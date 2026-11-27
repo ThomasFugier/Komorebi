@@ -1,11 +1,4 @@
 const weekdays = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
-const digits = '〇一二三四五六七八九';
-
-function kanjiNumber(value) {
-  if (value < 10) return digits[value];
-  const tens = Math.floor(value / 10), ones = value % 10;
-  return (tens === 1 ? '' : digits[tens]) + '十' + (ones ? digits[ones] : '');
-}
 
 export function mountSettings(scene) {
   const audio = scene.sceneAudio;
@@ -32,11 +25,13 @@ export function mountSettings(scene) {
       const hour = Math.floor(total / 60);
       const minute = total % 60;
       const time = [hour, minute].map(value => String(value).padStart(2, '0')).join(':');
-      clock.textContent = kanjiNumber(hour) + '時' + kanjiNumber(minute) + '分';
+      const suffix = hour < 12 ? 'am' : 'pm';
+      const display = (hour % 12 || 12) + (minute ? ':' + String(minute).padStart(2, '0') : '') + suffix;
+      clock.textContent = display;
       clock.dateTime = time;
       slider.value = String(total);
       slider.setAttribute('aria-valuetext', time);
-      output.value = time;
+      output.value = display;
     }
     const weekday = now.getDay();
     if (weekday !== lastDay) {

@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "node build.cjs"
+    "build": "node build.cjs",
+    "build:site": "node build.cjs --site"
   },
   "dependencies": {
     "three": "0.185.1"

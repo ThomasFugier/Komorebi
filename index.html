@@ -10,14 +10,14 @@
 <body>
 <div id="app" role="region" aria-label="Nénuphars sur l’eau"></div>
 <header class="scene-hud">
-  <p class="scene-clock" lang="ja"><time id="scene-time"></time><span id="scene-day"></span></p>
+  <p class="scene-clock"><span id="scene-day" lang="ja"></span><time id="scene-time" lang="en"></time></p>
   <button class="settings-toggle" id="settings-toggle" type="button" aria-label="Réglages"
     aria-controls="settings-panel" aria-expanded="false"><span aria-hidden="true"></span></button>
 </header>
 <section class="settings-panel" id="settings-panel" aria-label="Réglages" hidden>
   <div class="setting-line">
     <label for="time-slider">Heure</label>
-    <output id="time-value" for="time-slider"></output>
+    <output id="time-value" lang="en" for="time-slider"></output>
   </div>
   <input type="range" id="time-slider" min="0" max="1439" step="1">
   <button type="button" id="realtime-toggle" aria-pressed="true">Heure réelle</button>
