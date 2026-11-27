@@ -1,4 +1,4 @@
-export default function handler(request) {
+export function GET(request) {
   const headers = { 'Cache-Control': 'private, no-store' };
   const lat = request.headers.get('x-vercel-ip-latitude')?.trim();
   const lon = request.headers.get('x-vercel-ip-longitude')?.trim();
