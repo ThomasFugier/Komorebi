@@ -1,0 +1,87 @@
+import { DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3 } from 'three';
+import { randomStream } from './watershed';
+
+const LIMIT = 64;
+const GRAVITY = 13.5;
+const SURFACE = 0.045;
+
+export function makeSplash(watershed) {
+  const random = randomStream(watershed.seed ^ 314117);
+  const mesh = new InstancedMesh(new SphereGeometry(1, 9, 6),
+    new MeshBasicMaterial({ color: 0xfafcff, toneMapped: false }), LIMIT);
+  mesh.name = 'pointer-splash';
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  mesh.count = 0;
+
+  const drops = Array.from({ length: LIMIT }, () => ({ active: false }));
+  const stamp = new Object3D();
+  const up = new Vector3(0, 1, 0);
+  const direction = new Vector3();
+  let next = 0, cooldown = 0;
+
+  function burst(x, z, strength, driftX = 0, driftZ = 0, rim = 0) {
+    if (watershed.distance(x, z) <= 0.10) return false;
+    const count = 2 + Math.round(strength * 3) + (rim ? 3 : 0);
+    const phase = rim ? random() * Math.PI * 2 : 0;
+    for (let i = 0; i < count; i++) {
+      const angle = rim ? phase + Math.PI * 2 * (i + random() * 0.51) / count : random() * Math.PI * 2;
+      const spread = 0.60 + random() * (1.02 + strength * 0.6);
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const offset = rim ? rim * (0.88 + random() * 0.22) : 0.04;
+      const startX = x + dx * offset, startZ = z + dz * offset;
+      if (rim && watershed.distance(startX, startZ) < 0.03) continue;
+      const drop = drops[next];
+      next = (next + 1) % LIMIT;
+      drop.active = true;
+      drop.x = startX;
+      drop.y = SURFACE + 0.02;
+      drop.z = startZ;
+      drop.vx = dx * spread + driftX * 0.69;
+      drop.vy = 1.45 + random() * 0.86 + strength * 0.59;
+      drop.vz = dz * spread + driftZ * 0.69;
+      drop.radius = 0.019 + random() * 0.018 + strength * 0.005;
+    }
+    return true;
+  }
+
+  function sweep(fromX, fromZ, x, z, dt) {
+    if (cooldown > 0) return;
+    const dx = x - fromX, dz = z - fromZ;
+    const distance = Math.hypot(dx, dz);
+    const speed = distance / Math.max(1 / 100, dt);
+    if (speed < 3.8 || distance < 0.031) return;
+    const strength = Math.min(1, 0.30 + (speed - 3.8) * 0.063);
+    if (burst(fromX + dx * 0.82, fromZ + dz * 0.82, strength, dx / distance, dz / distance)) {
+      cooldown = 0.069;
+    }
+  }
+
+  function update(dt) {
+    cooldown -= dt;
+    let visible = 0;
+    for (const drop of drops) {
+      if (!drop.active) continue;
+      drop.x += drop.vx * dt;
+      drop.z += drop.vz * dt;
+      drop.y += (drop.vy - GRAVITY * dt * 0.5) * dt;
+      drop.vy -= GRAVITY * dt;
+      const floor = Math.max(SURFACE, watershed.bed(drop.x, drop.z));
+      if (drop.vy <= 0 && drop.y <= floor) {
+        drop.active = false;
+        continue;
+      }
+      const size = drop.radius * (drop.vy < 0 ? 0.70 + 0.30 * Math.min(1, (drop.y - floor) * 7) : 1);
+      stamp.position.set(drop.x, Math.max(drop.y, floor), drop.z);
+      direction.set(drop.vx, drop.vy, drop.vz).normalize();
+      stamp.quaternion.setFromUnitVectors(up, direction);
+      stamp.scale.set(size, size * (1.26 + Math.min(0.43, Math.abs(drop.vy) * 0.15)), size);
+      stamp.updateMatrix();
+      mesh.setMatrixAt(visible++, stamp.matrix);
+    }
+    mesh.count = visible;
+    if (visible) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  return { mesh, burst, sweep, update, around: pad => burst(pad.x, pad.z, 0.96, 0, 0, pad.radius) };
+}

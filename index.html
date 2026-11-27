@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Komorebi</title>
+  <link rel="stylesheet" href="./src/style.css">
+  <script src="./dist/komorebi.js" defer></script>
+</head>
+<body>
+<div id="app" role="region" aria-label="Nénuphars sur l’eau"></div>
+<header class="scene-hud">
+  <p class="scene-clock" lang="ja"><time id="scene-time"></time><span id="scene-day"></span></p>
+  <button class="settings-toggle" id="settings-toggle" type="button" aria-label="Réglages"
+    aria-controls="settings-panel" aria-expanded="false"><span aria-hidden="true"></span></button>
+</header>
+<section class="settings-panel" id="settings-panel" aria-label="Réglages" hidden>
+  <div class="setting-line">
+    <label for="time-slider">Heure</label>
+    <output id="time-value" for="time-slider"></output>
+  </div>
+  <input type="range" id="time-slider" min="0" max="1439" step="1">
+  <button type="button" id="realtime-toggle" aria-pressed="true">Heure réelle</button>
+  <fieldset>
+    <legend>Météo</legend>
+    <div class="weather-options">
+      <button type="button" data-weather="auto" aria-pressed="true">Auto</button>
+      <button type="button" data-weather="clear" aria-pressed="false">Dégagé</button>
+      <button type="button" data-weather="cloudy" aria-pressed="false">Nuageux</button>
+      <button type="button" data-weather="rain" aria-pressed="false">Pluie</button>
+    </div>
+  </fieldset>
+  <div class="setting-line sound-line">
+    <span>Son</span>
+    <button type="button" id="sound-setting" role="switch" aria-label="Son" aria-checked="true">Activé</button>
+  </div>
+</section>
+</body>
+</html>
