@@ -1,7 +1,8 @@
 import { DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3 } from 'three';
 import { randomStream } from './watershed';
 
-const LIMIT = 64;
+const POINTER_LIMIT = 64;
+const LIMIT = POINTER_LIMIT + 64;
 const GRAVITY = 13.5;
 const SURFACE = 0.045;
 
@@ -19,6 +20,7 @@ export function makeSplash(watershed) {
   const up = new Vector3(0, 1, 0);
   const direction = new Vector3();
   let next = 0, cooldown = 0;
+  let nextRain = POINTER_LIMIT, rainCooldown = 0;
 
   function burst(x, z, strength, driftX = 0, driftZ = 0, rim = 0) {
     if (watershed.distance(x, z) <= 0.10) return false;
@@ -32,7 +34,7 @@ export function makeSplash(watershed) {
       const startX = x + dx * offset, startZ = z + dz * offset;
       if (rim && watershed.distance(startX, startZ) < 0.03) continue;
       const drop = drops[next];
-      next = (next + 1) % LIMIT;
+      next = (next + 1) % POINTER_LIMIT;
       drop.active = true;
       drop.x = startX;
       drop.y = SURFACE + 0.02;
@@ -57,8 +59,31 @@ export function makeSplash(watershed) {
     }
   }
 
+  function rainImpact(x, z, intensity) {
+    if (rainCooldown > 0 || intensity < 0.075) return;
+    rainCooldown = 0.032 + random() * 0.031;
+    const count = intensity > 0.65 && random() < 0.43 ? 3 : 2;
+    const phase = random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const angle = phase + (i + random() * 0.42) * Math.PI * 2 / count;
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const spread = 0.58 + random() * 0.94;
+      const drop = drops[nextRain];
+      nextRain = nextRain + 1 < LIMIT ? nextRain + 1 : POINTER_LIMIT;
+      drop.active = true;
+      drop.x = x + dx * 0.023;
+      drop.y = SURFACE + 0.025;
+      drop.z = z + dz * 0.023;
+      drop.vx = dx * spread;
+      drop.vz = dz * spread;
+      drop.vy = 0.97 + random() * 0.87;
+      drop.radius = 0.013 + random() * 0.011;
+    }
+  }
+
   function update(dt) {
     cooldown -= dt;
+    rainCooldown -= dt;
     let visible = 0;
     for (const drop of drops) {
       if (!drop.active) continue;
@@ -83,5 +108,5 @@ export function makeSplash(watershed) {
     if (visible) mesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { mesh, burst, sweep, update, around: pad => burst(pad.x, pad.z, 0.96, 0, 0, pad.radius) };
+  return { mesh, burst, sweep, update, rainImpact, around: pad => burst(pad.x, pad.z, 0.96, 0, 0, pad.radius) };
 }

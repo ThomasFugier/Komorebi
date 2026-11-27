@@ -190,6 +190,69 @@ function groundGeometry(watershed, width, height, surface, landform) {
   return geometry;
 }
 
+const poolCaustics = /* glsl */`
+vec3 causticLight(vec3 world, vec3 normal, float shadow) {
+  float depth = -world.y;
+  float direct = smoothstep(0.42, 0.90, sunPower) * (1.0 - smoothstep(0.06, 0.62, cloudCover));
+  if (depth <= 0.02 || depth > 2.65 || direct <= 0.001) return vec3(0.0);
+
+  vec2 wave = swellAt(world.xz, time, windStrength).yz;
+  vec2 projected = world.xz + sunDirection.xz / max(0.55, sunDirection.y) * depth * 0.55;
+  projected += wave * (2.8 + depth * 1.1);
+  if (wakeActive > 0.5) {
+    vec2 perturbation = texture2D(wake, (world.xz - wakeBounds.xy) * wakeBounds.zw).gb;
+    projected += perturbation * wakeFade * 0.40 * exp(-depth * 0.62);
+  }
+
+  vec2 q = projected * vec2(0.94, 1.10) * mix(1.63, 1.20, smoothstep(0.20, 2.30, depth));
+  q += vec2(noise(q * 0.47 + time * 0.072), noise(q * 0.52 - time * 0.056)) * 0.84;
+  q += vec2(sin(q.y * 2.1 + q.x * 0.68 + time * 0.49),
+    sin(q.x * 2.6 - q.y * 0.71 - time * 0.36)) * 0.23;
+
+  vec2 cell = floor(q), f = fract(q);
+  float nearest = 8.0, second = 8.0;
+  vec2 nearestSite = vec2(0.0), secondSite = vec2(0.0);
+  for (int iz = -1; iz <= 1; iz++) {
+    for (int ix = -1; ix <= 1; ix++) {
+      vec2 offset = vec2(float(ix), float(iz));
+      vec2 seed = cell + offset;
+      vec2 phase = vec2(hash(seed + 7.31), hash(seed + 18.74)) * 6.283185;
+      vec2 site = offset + 0.5 + 0.34 * sin(phase + vec2(time * 0.55, -time * 0.41));
+      vec2 delta = site - f;
+      float squared = dot(delta, delta);
+      if (squared < nearest) {
+        second = nearest;
+        secondSite = nearestSite;
+        nearest = squared;
+        nearestSite = delta;
+      } else if (squared < second) {
+        second = squared;
+        secondSite = delta;
+      }
+    }
+  }
+
+  float gap = sqrt(second) - sqrt(nearest);
+  float pixel = clamp(fwidth(gap), 0.007, 0.038);
+  float core = 1.0 - smoothstep(0.009, 0.029 + pixel, gap);
+  // Keep the spectral offset on the same side of a ridge when its two sites swap order.
+  float orientation = dot(secondSite - nearestSite, vec2(0.88, 0.48)) >= 0.0 ? 1.0 : -1.0;
+  float split = mix(0.011, 0.021, smoothstep(0.15, 1.30, depth));
+  vec3 shifted = abs(vec3(gap * orientation) + vec3(-split, 0.0, split));
+  vec3 spectrum = 1.0 - smoothstep(vec3(0.008), vec3(0.026 + pixel), shifted);
+  float halo = 1.0 - smoothstep(0.023, 0.084, gap);
+  float falloff = smoothstep(0.02, 0.22, depth) * (1.0 - smoothstep(1.20, 2.65, depth));
+  float facing = smoothstep(-0.05, 0.80, dot(normal, normalize(sunDirection)));
+  float sunlight = smoothstep(1.0 - sunPower * 0.40, 1.0, shadow);
+  float dapple = noise(q * 0.87 + vec2(time * 0.12, -time * 0.08));
+  float shimmer = mix(0.13, 1.0, smoothstep(0.28, 0.76, dapple));
+  vec3 transmission = exp(-vec3(0.23, 0.09, 0.045) * depth);
+  vec3 light = vec3(0.66, 0.72, 0.71) * mix(vec3(core), spectrum, 0.35) * 0.57
+    + vec3(0.46, 0.61, 0.64) * halo * 0.040;
+  return light * transmission * falloff * direct * facing * sunlight * shimmer;
+}
+`;
+
 const groundFragment = `
 uniform float time;
 uniform vec2 halfView;
@@ -208,6 +271,7 @@ ${sceneLight}
 ${shadowLight}
 ${noise}
 ${waterSwell}
+${poolCaustics}
 float grassMarks(vec2 p) {
   vec2 cell = floor(p);
   float s = hash(cell);
@@ -251,19 +315,11 @@ void main() {
   vec3 riverbed = mix(sand, shelf, smoothstep(0.07, 0.77, waterColumn));
   riverbed = mix(riverbed, basin, smoothstep(0.56, 2.37, waterColumn));
   riverbed *= 1.0 + reliefShade * 0.30 * smoothstep(0.16, 0.71, waterColumn);
-  vec2 caustic = p + swellAt(p, time, windStrength).yz * 1.48 * exp(bottom * 0.32);
-  if (wakeActive > 0.5 && shore > 0.0) {
-    vec2 slope = texture2D(wake, (p - wakeBounds.xy) * wakeBounds.zw).gb;
-    caustic += slope * wakeFade * 0.42 * exp(bottom * 0.37);
-  }
-  vec2 q = caustic * 3.3 + vec2(noise(p * 0.55 + time * 0.15), noise(p * 0.56 - time * 0.1)) * 2.6;
-  float lattice = sin(q.x + q.y * 0.62) * sin(q.y - q.x * 0.68) + sin(q.x * 0.64 + q.y * 1.55) * 0.28;
-  float caustics = 1.0 - smoothstep(0.018, 0.16, abs(lattice));
-  float brokenLight = smoothstep(0.29, 0.73, noise(p * 0.77 + time * 0.037));
-  float transmission = exp(-waterColumn * 1.44) * smoothstep(0.025, 0.20, waterColumn);
-  riverbed += vec3(0.094, 0.15, 0.115) * caustics * transmission * brokenLight * (1.0 - cloudCover * 0.68);
+  vec3 bed = vec3(p.x, bottom, p.y);
+  vec3 normal = normalize(up);
+  float shade = sunVisibility(bed, normal);
+  if (shore > 0.0) riverbed += causticLight(bed, normal, shade);
   vec3 base = mix(land, riverbed, smoothstep(-0.015, 0.11, shore));
-  float shade = sunVisibility(vec3(p.x, bottom, p.y), normalize(up));
   gl_FragColor = vec4(litScene(base * light * shade), 1.0);
   #include <colorspace_fragment>
 }
@@ -279,6 +335,7 @@ uniform float wakeFade;
 uniform vec2 windDirection;
 uniform float windTravel;
 uniform float windStrength;
+uniform float windLevel;
 varying vec2 point;
 varying float shore;
 varying float bottom;
@@ -344,7 +401,9 @@ void main() {
   float shoreLight = exp(-shoreOffset * shoreOffset);
   shoreLight *= mix(0.49, 0.91, noise(p * 1.08 + time * 0.05));
   color *= mix(vec3(1.0), vec3(0.73, 0.88, 0.94), cloudCover * 0.69);
-  float shine = shoreLight * 0.31 + gloss * windStrength * 0.078;
+  float shadePulse = (noise(reflectionCoord * vec2(0.82, 1.24) + vec2(12.4, 0.0)) - 0.5);
+  color *= 1.0 + shadePulse * windLevel * windStrength * 0.10;
+  float shine = shoreLight * 0.31 + gloss * windStrength * (0.064 + windLevel * 0.040);
   color = mix(color, vec3(0.50, 0.73, 0.70) * skyReflection, shine);
   #ifdef RIVER_CURRENT
     float drift = riverReflection(currentLane, p.y, time) * smoothstep(0.17, 0.94, shore);
@@ -365,7 +424,7 @@ void main() {
   // A variable shoreline shelf limits visibility of the bed, even in wide, calm water.
   float shelfWidth = mix(1.25, 3.25, noise(point * 0.39 + vec2(6.4, -3.7)));
   float shoreHaze = smoothstep(shelfWidth * 0.40, shelfWidth, shore);
-  float depthHaze = smoothstep(0.53, 1.67, waterColumn) * 0.80;
+  float depthHaze = smoothstep(0.61, 2.24, waterColumn) * 0.80;
   float haze = 1.0 - (1.0 - shoreHaze) * (1.0 - depthHaze);
   float shallowOpacity = 0.20 + 0.23 * shine + bright * 0.027 + trough * 0.015;
   float opacity = mix(shallowOpacity, 1.0, haze);
@@ -382,6 +441,7 @@ const sceneryVertex = `
 uniform vec2 windDirection;
 uniform float windTravel;
 uniform float windStrength;
+uniform float windLevel;
 varying vec2 leafUv;
 varying vec3 worldNormal;
 varying vec3 world;
@@ -415,21 +475,22 @@ void main() {
   world = (modelMatrix * objectPosition).xyz;
   #if WIND
     float phase = dot(root.xz, windDirection) * 0.63 - windTravel * 1.91;
-    float pressure = windStrength * (0.76 + 0.20 * sin(phase) + 0.11 * sin(phase * 1.63 + 1.7));
+    float pressure = windStrength * (0.85 + (0.19 + windLevel * 0.20) * sin(phase)
+      + windLevel * 0.12 * sin(phase * 1.63 + 1.7));
     #if WIND == 1
       float flex = smoothstep(-1.02, 0.78, position.y);
-      world.xz += windDirection * pressure * (0.095 + flex * 0.26);
+      world.xz += windDirection * pressure * (0.12 + flex * (0.36 + windLevel * 0.07));
     #elif WIND == 2
       float flex = leafUv.y * leafUv.y;
       float curl = (leafUv.x - 0.5) * sin(phase * 2.9 + leafUv.y * 2.6);
-      world.xz += windDirection * pressure * 0.63 * flex;
-      world.y -= (pressure * (0.15 + curl * 0.20) + rainFlex * 0.32) * flex;
+      world.xz += windDirection * pressure * 0.72 * flex;
+      world.y -= (pressure * (0.18 + curl * (0.26 + windLevel * 0.16)) + rainFlex * 0.32) * flex;
     #elif WIND == 3
       float flex = position.y * position.y;
-      world.xz += windDirection * pressure * 0.29 * flex;
+      world.xz += windDirection * pressure * 0.40 * flex;
     #else
       float flex = smoothstep(-0.76, 0.94, position.y);
-      world.xz += windDirection * pressure * 0.14 * flex;
+      world.xz += windDirection * pressure * 0.18 * flex;
     #endif
   #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -458,6 +519,13 @@ varying vec3 tint;
 ${sceneLight}
 ${shadowLight}
 ${noise}
+#if ROCK
+uniform float time, windStrength, wakeActive, wakeFade;
+uniform sampler2D wake;
+uniform vec4 wakeBounds;
+${waterSwell}
+${poolCaustics}
+#endif
 void main() {
   vec3 n = normalize(gl_FrontFacing ? worldNormal : -worldNormal);
   float sunlight = dot(n, normalize(sunDirection));
@@ -502,12 +570,19 @@ void main() {
   #endif
   color *= mix(vec3(1.0), vec3(0.70, 0.84, 0.91), wetness * (0.95 - lit * 0.23));
   float shade = sunVisibility(world, n);
-  #if ROCK || BROAD || WIND == 1
-    float gloss = BROAD == 1 ? 0.86 : 0.39;
-    float sheen = wetSheen(n, normalize(cameraPosition - world), wetness, gloss);
-    color += skyReflection * sheen * (BROAD == 1 ? 0.24 : 0.15) * smoothstep(-1.05, 0.05, world.y);
+  #if ROCK
+    color += causticLight(world, n, shade);
   #endif
-  gl_FragColor = vec4(litScene(color * shade), 1.);
+  vec3 reflection = vec3(0.0);
+  #if ROCK
+    float film = wetness * smoothstep(-0.50, 0.07, world.y) * mix(0.58, 1.0, mottle) * (1.0 - moss * 0.76);
+    reflection = wetReflection(n, film, mix(0.31, 0.62, mottle), shade);
+  #elif BROAD
+    reflection = wetReflection(n, wetness * blade * (0.82 + 0.18 * veins), 0.90, shade);
+  #elif WIND == 1 || LEAVES
+    reflection = wetReflection(n, wetness * 0.67, 0.53, shade);
+  #endif
+  gl_FragColor = vec4(litScene(color * shade) + reflection, 1.);
   #include <colorspace_fragment>
 }
 `,
@@ -806,14 +881,14 @@ export function makeTerrain(watershed, width, height, clock, weather, wake) {
   const landform = makeLandform(watershed, width, height);
   const spanX = width + 5;
   const spanZ = height + 6;
-  const uniforms = { ...weather, time: clock, halfView: { value: new Vector2(width * 0.5, height * 0.5) } };
+  const uniforms = { ...weather, ...wake, time: clock, halfView: { value: new Vector2(width * 0.5, height * 0.5) } };
 
   terrain.add(castSunShadow(new Mesh(groundGeometry(watershed, spanX, spanZ, false, landform), new ShaderMaterial({
-    uniforms: { ...uniforms, ...wake }, vertexShader: groundVertex, fragmentShader: groundFragment,
+    uniforms, vertexShader: groundVertex, fragmentShader: groundFragment,
   }))));
 
   const water = new Mesh(groundGeometry(watershed, spanX, spanZ, true), new ShaderMaterial({
-    uniforms: { ...uniforms, ...wake }, defines: { SURFACE_WAKE: 1, RIVER_CURRENT: watershed.river },
+    uniforms, defines: { SURFACE_WAKE: 1, RIVER_CURRENT: watershed.river },
     vertexShader: groundVertex, fragmentShader: waterFragment,
     transparent: true, depthWrite: false,
   }));
@@ -829,7 +904,7 @@ export function makeTerrain(watershed, width, height, clock, weather, wake) {
   terrain.name = 'terrain';
   const broadLeaves = castSunShadow(instances(broadLeafShape(), sceneryMaterial('broad', uniforms), details.broad));
   terrain.add(
-    makeAquaticPlants(watershed, width, height, landform.groundAt, { ...uniforms, ...wake }),
+    makeAquaticPlants(watershed, width, height, landform.groundAt, uniforms),
     shadows(landform.groundAt, details.shade, uniforms),
     castSunShadow(instances(rockShape(), sceneryMaterial('rock', uniforms), details.rocks)),
     castSunShadow(instances(crownShape(), sceneryMaterial('crown', uniforms), details.crowns)),

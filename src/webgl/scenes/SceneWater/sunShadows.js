@@ -17,13 +17,16 @@ float sunVisibility(vec3 worldPosition, vec3 normal) {
   if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
   float cosine = clamp(dot(normal, normalize(sunDirection)), 0.0, 1.0);
   float depth = p.z - (0.00054 + 0.0021 * (1.0 - cosine));
-  vec2 dx = vec2(shadowTexel.x, 0.0);
-  vec2 dy = vec2(0.0, shadowTexel.y);
-  float lit = texture(sunDepth, vec3(p.xy + dx + dy, depth))
+  float radius = mix(1.0, 4.7, cloudCover);
+  vec2 dx = vec2(shadowTexel.x * radius, 0.0);
+  vec2 dy = vec2(0.0, shadowTexel.y * radius);
+  float lit = 2.0 * texture(sunDepth, vec3(p.xy, depth))
+    + texture(sunDepth, vec3(p.xy + dx + dy, depth))
     + texture(sunDepth, vec3(p.xy + dx - dy, depth))
     + texture(sunDepth, vec3(p.xy - dx + dy, depth))
     + texture(sunDepth, vec3(p.xy - dx - dy, depth));
-  return 1.0 - (1.0 - lit * 0.25) * sunPower * 0.42;
+  float contrast = 0.76 * sunPower * mix(1.0, 0.56, cloudCover);
+  return 1.0 - (1.0 - lit / 6.0) * contrast;
 }
 `;
 

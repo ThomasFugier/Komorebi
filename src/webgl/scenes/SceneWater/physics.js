@@ -2,8 +2,8 @@ export const STEP = 1 / 120;
 const FREE_REACH = 1.52;
 const ELASTIC_REACH = 2.55;
 const BREAK_REACH = 4.55;
-const HOVER_REACH = 1.86;
-const CURSOR_CLEARANCE = 0.76;
+const HOVER_REACH = 1.10;
+const CURSOR_CLEARANCE = 0.16;
 
 export function padAt(pads, x, z, allowDisplaced = false) {
   let selected = null;
@@ -88,7 +88,7 @@ function solveCursor(pad, pointer, shoreDistance) {
   let nz = distance > 0.0001 ? dz / distance : Math.sin(pad.phase);
 
   // Near a bank, slide along it when a radial correction would push onto land.
-  const travel = Math.min(0.096, overlap * 0.86);
+  const travel = Math.min(0.006, overlap * 0.18);
   const margin = pad.radius * 0.85;
   if (shoreDistance(pad.x + nx * travel, pad.z + nz * travel) < margin) {
     const left = shoreDistance(pad.x - nz * travel, pad.z + nx * travel);
@@ -157,7 +157,7 @@ export function stepPads(pads, pointer, shoreDistance, currentAt, time, wind, on
       const reach = pad.radius + HOVER_REACH;
       if (distance < reach) {
         pad.hovered = true;
-        const strength = 48 * (1 - distance / reach) ** 1.30;
+        const strength = 20 * (1 - distance / reach) ** 1.45;
         const nx = distance > 0.0001 ? dx / distance : Math.cos(pad.phase);
         const nz = distance > 0.0001 ? dz / distance : Math.sin(pad.phase);
         forceX += nx * strength;

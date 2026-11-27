@@ -5,7 +5,13 @@ import {
 import { randomStream } from './watershed';
 
 const SIGHT = 3.45;
-const SEPARATION = 0.45;
+const SEPARATION = 0.39;
+const BANK_MARGIN = 0.59;
+const CURSOR_CLEARANCE = 0.70;
+const detours = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6].map(step => {
+  const angle = step * Math.PI / 6;
+  return [Math.cos(angle), Math.sin(angle)];
+});
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 const vertexShader = /* glsl */`
@@ -68,6 +74,25 @@ function smooth(min, max, value) {
   return t * t * (3 - 2 * t);
 }
 
+// Last-resort clearance for a pointer jump or a fish pinned against a bank.
+function keepClear(fish, pointer, distance) {
+  const dx = fish.x - pointer.x, dz = fish.z - pointer.z;
+  const gap = Math.hypot(dx, dz);
+  if (gap >= CURSOR_CLEARANCE) return;
+  const nx = gap > 0.001 ? dx / gap : Math.sin(fish.heading);
+  const nz = gap > 0.001 ? dz / gap : Math.cos(fish.heading);
+  for (const radius of [CURSOR_CLEARANCE, 1.12]) {
+    for (const [cos, sin] of detours) {
+      const x = pointer.x + (nx * cos - nz * sin) * radius;
+      const z = pointer.z + (nx * sin + nz * cos) * radius;
+      if (distance(x, z) < BANK_MARGIN) continue;
+      fish.x = x;
+      fish.z = z;
+      return;
+    }
+  }
+}
+
 export function makeFish(watershed, width, height) {
   const random = randomStream(watershed.seed ^ 276418);
   const count = Math.min(50, 5 + Math.round(Math.max(0, wetArea(watershed, width, height) - 78) * (0.101 + random() * 0.044)));
@@ -88,7 +113,7 @@ export function makeFish(watershed, width, height) {
   school.add(silhouettes);
   const stamp = new Object3D();
   const fish = Array.from({ length: count }, () => ({
-    x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, heading: 0, turnRate: 0, alarm: 0, detour: 0, regroup: 0,
+    x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, heading: 0, turnRate: 0, alarm: 0, regroup: 0,
     phase: random() * Math.PI * 2, size: 0.30 + random() * 0.22
   }));
 
@@ -96,12 +121,14 @@ export function makeFish(watershed, width, height) {
   const spanZ = Math.min(5.8, height * 0.29);
   const limitX = width * 0.46;
   const limitZ = height * 0.45;
-  const notice = Math.min(7.6, 4.8 + width * 0.083);
-  const clearanceGoal = notice * 0.64;
+  const notice = Math.min(8.9, 5.7 + width * 0.095);
   const compactRadius = 0.28 + Math.sqrt(count) * 0.137;
   const routePhase = random() * Math.PI * 2;
   let time = 0;
   let initialized = false;
+  let lastPointerX, lastPointerZ;
+  let leadX = 0, leadZ = 0;
+  let escapeX = 0, escapeZ = 0, escapeSide = 1, schoolAlarm = 0;
 
   function update(dt, pointer) {
     time += dt;
@@ -125,18 +152,74 @@ export function makeFish(watershed, width, height) {
       initialized = true;
     }
 
-    // Keep a common target even when the school splits beyond local sight.
-    let centerX = 0, centerZ = 0;
+    let centerX = 0, centerZ = 0, velocityX = 0, velocityZ = 0;
     for (const f of fish) {
       centerX += f.x;
       centerZ += f.z;
+      velocityX += f.vx;
+      velocityZ += f.vz;
     }
     centerX /= count;
     centerZ /= count;
-    if (watershed.distance(centerX, centerZ) < 1.15) {
-      centerX = guideX;
-      centerZ = guideZ;
+    velocityX /= count;
+    velocityZ /= count;
+
+    let threat = 0;
+    if (pointer.active) {
+      const stepX = lastPointerX === undefined ? 0 : pointer.x - lastPointerX;
+      const stepZ = lastPointerZ === undefined ? 0 : pointer.z - lastPointerZ;
+      const scale = Math.min(0.18 / Math.max(dt, 0.008), 2.0 / Math.max(0.001, Math.hypot(stepX, stepZ)));
+      const easing = 1 - Math.exp(-dt * 22);
+      leadX += (stepX * scale - leadX) * easing;
+      leadZ += (stepZ * scale - leadZ) * easing;
+      lastPointerX = pointer.x;
+      lastPointerZ = pointer.z;
+
+      const dx = centerX - pointer.x, dz = centerZ - pointer.z;
+      const projectedX = dx + velocityX * 0.55 - leadX;
+      const projectedZ = dz + velocityZ * 0.55 - leadZ;
+      const gap = Math.min(Math.hypot(dx, dz), Math.hypot(projectedX, projectedZ));
+      threat = 1 - smooth(notice * 0.56, notice + compactRadius, gap);
+      if (threat > 0.001) {
+        const aheadX = dx - leadX * 0.45;
+        const aheadZ = dz - leadZ * 0.45;
+        const away = Math.atan2(aheadZ, aheadX);
+        const nx = Math.cos(away), nz = Math.sin(away);
+        if (schoolAlarm < 0.07) {
+          const left = watershed.distance(centerX - nz * 2.4, centerZ + nx * 2.4);
+          const right = watershed.distance(centerX + nz * 2.4, centerZ - nx * 2.4);
+          escapeSide = Math.sign(left - right + (velocityZ * nx - velocityX * nz) * 0.8) || 1;
+        }
+
+        // Choose a shared route around the pointer that has room for the school.
+        const lateral = (0.42 + 0.38 * smooth(1.0, 4.5, gap)) * escapeSide;
+        const turn = away + lateral;
+        const preferredX = Math.cos(turn), preferredZ = Math.sin(turn);
+        let best = -Infinity;
+        let nextX = preferredX, nextZ = preferredZ;
+        for (const [cos, sin] of detours) {
+          const x = preferredX * cos - preferredZ * sin;
+          const z = preferredX * sin + preferredZ * cos;
+          const near = watershed.distance(centerX + x * 1.45, centerZ + z * 1.45);
+          const far = watershed.distance(centerX + x * 2.80, centerZ + z * 2.80);
+          const room = Math.min(near, far);
+          const score = 1.30 * cos + (x * nx + z * nz) * 0.92
+            + Math.min(compactRadius + 0.65, room) * 1.15
+            + (x * escapeX + z * escapeZ) * schoolAlarm * 0.53;
+          if (score <= best) continue;
+          best = score;
+          nextX = x;
+          nextZ = z;
+        }
+        const blend = schoolAlarm < 0.07 ? 1 : 1 - Math.exp(-dt * 13);
+        escapeX += (nextX - escapeX) * blend;
+        escapeZ += (nextZ - escapeZ) * blend;
+      }
+    } else {
+      lastPointerX = lastPointerZ = undefined;
+      leadX = leadZ = 0;
     }
+    schoolAlarm = Math.max(threat, schoolAlarm * Math.exp(-dt * 4.0));
 
     // Read the same positions and velocities for the whole steering pass.
     for (const f of fish) {
@@ -161,46 +244,30 @@ export function makeFish(watershed, width, height) {
         }
       }
 
-      let avoidX = 0, avoidZ = 0, threat = 0;
+      let avoidX = 0, avoidZ = 0, urgent = 0;
       if (pointer.active) {
-        const dx = f.x - pointer.x;
-        const dz = f.z - pointer.z;
-        const range = Math.hypot(dx, dz);
-        const forwardX = Math.sin(f.heading), forwardZ = Math.cos(f.heading);
-        const ahead = Math.min(3.2, Math.max(0, -(dx * forwardX + dz * forwardZ)));
-        const closest = Math.hypot(dx + ahead * forwardX, dz + ahead * forwardZ);
-        const near = 1 - smooth(clearanceGoal * 0.76, notice, range);
-        const intercept = (1 - smooth(clearanceGoal * 0.70, clearanceGoal * 1.18, closest))
-          * (1 - smooth(notice * 0.73, notice + 1.25, range));
-        threat = Math.max(near, intercept);
-        if (threat > 0.017) {
-          const nx = range > 0.065 ? dx / range : Math.cos(f.phase);
-          const nz = range > 0.065 ? dz / range : Math.sin(f.phase);
-          const tx = -nz, tz = nx;
-          if (!f.detour) {
-            const left = watershed.distance(f.x + tx * 1.85, f.z + tz * 1.85);
-            const right = watershed.distance(f.x - tx * 1.85, f.z - tz * 1.85);
-            const openness = Math.min(1.9, left) - Math.min(1.9, right);
-            f.detour = Math.sign(tx * forwardX + tz * forwardZ + openness * 0.74) || 1;
-          }
-          const retreat = (6.0 + 13.1 * (1 - smooth(0.56, clearanceGoal, range))) * threat;
-          const flank = (3.55 + 4.30 * intercept) * threat * f.detour;
-          avoidX = nx * retreat + tx * flank;
-          avoidZ = nz * retreat + tz * flank;
-        }
+        const dx = f.x - pointer.x, dz = f.z - pointer.z;
+        const gap = Math.hypot(dx, dz);
+        urgent = 1 - smooth(1.20, 3.35, gap);
+        const radial = urgent * urgent * 22.0 / Math.max(0.08, gap);
+        avoidX = dx * radial;
+        avoidZ = dz * radial;
       }
-      f.alarm = Math.max(threat, f.alarm * Math.exp(-dt * 4.8));
-      if (f.alarm < 0.065) f.detour = 0;
+
+      f.alarm = Math.max(schoolAlarm, urgent);
       const dx = centerX - f.x, dz = centerZ - f.z;
-      const safe = (1 - threat) ** 2;
-      f.regroup = safe * smooth(compactRadius * 0.72, compactRadius * 1.90, Math.hypot(dx, dz));
-      const flockPull = safe / Math.max(1, neighbors);
-      const centerPull = safe * 0.43 + f.regroup * 2.85;
-      let ax = pushX + flockPull * (pullX * 1.35 + matchX * 2.65) + dx * centerPull + avoidX;
-      let az = pushZ + flockPull * (pullZ * 1.35 + matchZ * 2.65) + dz * centerPull + avoidZ;
-      const routePull = (neighbors ? 0.69 : 1.12) * (1 - f.alarm * 0.95);
-      ax += (guideX - f.x) * routePull + Math.cos(time * 0.91 + f.phase) * 0.50 - f.vx * 0.89;
-      az += (guideZ - f.z) * routePull + Math.sin(time * 1.03 + f.phase) * 0.50 - f.vz * 0.89;
+      f.regroup = smooth(compactRadius * 0.84, compactRadius * 1.75, Math.hypot(dx, dz));
+      const flockPull = 1 / Math.max(1, neighbors);
+      const centerPull = (0.64 + f.regroup * 3.1) * (1 - urgent * 0.78);
+      const common = schoolAlarm * 16.2;
+      let ax = pushX + flockPull * (pullX * 1.45 * (1 - urgent) + matchX * 3.55)
+        + dx * centerPull + escapeX * common + avoidX;
+      let az = pushZ + flockPull * (pullZ * 1.45 * (1 - urgent) + matchZ * 3.55)
+        + dz * centerPull + escapeZ * common + avoidZ;
+      const routePull = 0.76 * (1 - f.alarm * 0.97);
+      const wander = 0.34 * (1 - f.alarm);
+      ax += (guideX - f.x) * routePull + Math.cos(time * 0.91 + f.phase) * wander - f.vx * 0.85;
+      az += (guideZ - f.z) * routePull + Math.sin(time * 1.03 + f.phase) * wander - f.vz * 0.85;
 
       const shore = watershed.distance(f.x, f.z);
       if (shore < 2.04) {
@@ -217,30 +284,32 @@ export function makeFish(watershed, width, height) {
       const wantedX = f.vx + f.ax * 0.75;
       const wantedZ = f.vz + f.az * 0.75;
       const delta = Math.atan2(wantedX, wantedZ) - f.heading;
-      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      const limit = 1.42 + Math.max(f.alarm * 0.76, f.regroup * 0.39);
+      const shortest = Math.atan2(Math.sin(delta), Math.cos(delta));
+      const turn = f.alarm > 0.35 && Math.abs(shortest) > 2.65 ? -escapeSide * Math.abs(shortest) : shortest;
+      const limit = 1.55 + Math.max(f.alarm * 2.15, f.regroup * 0.67);
       const rate = Math.hypot(wantedX, wantedZ) > 0.09 ? Math.max(-limit, Math.min(limit, turn * 3.25)) : 0;
       f.turnRate += (rate - f.turnRate) * (1 - Math.exp(-dt * 8));
       f.heading += f.turnRate * dt;
       const x = Math.sin(f.heading), z = Math.cos(f.heading);
-      const cap = 1.52 + Math.max(f.alarm * 2.15, f.regroup * 1.65);
-      const speed = Math.max(0.33, Math.min(cap, Math.hypot(f.vx, f.vz) + (f.ax * x + f.az * z) * dt));
+      const cap = 1.68 + Math.max(f.alarm * 4.0, f.regroup * 2.14);
+      const speed = Math.max(0.43 + f.alarm * 0.45, Math.min(cap, Math.hypot(f.vx, f.vz) + (f.ax * x + f.az * z) * dt));
       f.vx = x * speed;
       f.vz = z * speed;
       f.x += f.vx * dt;
       f.z += f.vz * dt;
       const shore = watershed.distance(f.x, f.z);
-      if (shore < 0.59) {
+      if (shore < BANK_MARGIN) {
         const dx = (watershed.distance(f.x + 0.06, f.z) - watershed.distance(f.x - 0.06, f.z)) / 0.12;
         const dz = (watershed.distance(f.x, f.z + 0.06) - watershed.distance(f.x, f.z - 0.06)) / 0.12;
         const squared = Math.max(0.01, dx * dx + dz * dz);
-        const correction = (0.59 - shore) / squared;
+        const correction = (BANK_MARGIN - shore) / squared;
         f.x += dx * correction;
         f.z += dz * correction;
         const outward = Math.min(0, f.vx * dx + f.vz * dz) / squared;
         f.vx -= dx * outward;
         f.vz -= dz * outward;
       }
+      if (pointer.active) keepClear(f, pointer, watershed.distance);
       const depth = 0.165 + 0.039 * Math.sin(time * 1.62 + f.phase);
       stamp.position.set(f.x, -depth, f.z);
       stamp.rotation.y = f.heading;

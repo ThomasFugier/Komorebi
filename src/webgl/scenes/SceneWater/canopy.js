@@ -6,6 +6,7 @@ import { sceneLight } from './lighting';
 const vertexShader = /* glsl */`
   uniform float time;
   uniform float windStrength;
+  uniform float windLevel;
   uniform float windTravel;
   uniform vec2 windDirection;
   uniform float blade;
@@ -22,8 +23,8 @@ const vertexShader = /* glsl */`
     positionOnLeaf.x += sin(time * 0.65 + uv.y * 4.1 + blade) * 0.026 * flex;
     positionOnLeaf.y += sin(time * 0.72 + uv.y * 2.9 + blade) * 0.041 * flex;
     vec4 world = modelMatrix * vec4(positionOnLeaf, 1.0);
-    float gust = windStrength * (0.74 + sin(windTravel * 1.75 + blade * 0.34) * 0.25);
-    world.xz += windDirection * gust * flex * 0.45;
+    float gust = windStrength * (0.84 + sin(windTravel * 1.75 + blade * 0.34) * (0.22 + windLevel * 0.20));
+    world.xz += windDirection * gust * flex * 0.56;
     world.y -= rainFlex * 0.32 * flex;
     mat3 model = mat3(modelMatrix);
     vec3 scaleSquared = vec3(dot(model[0], model[0]), dot(model[1], model[1]), dot(model[2], model[2]));
@@ -64,10 +65,11 @@ const fragmentShader = /* glsl */`
     vec3 towardsCamera = normalize(cameraPosition - leafWorld);
     float sheen = pow(max(0.0, dot(normal, normalize(towardsCamera + sunward))), 11.0);
     color += vec3(0.068, 0.102, 0.056) * sheen * broad * (0.85 - cloudCover * 0.52);
-    color += skyReflection * wetSheen(normal, towardsCamera, wetness, 0.84) * broad * 0.23;
     color = mix(color, vec3(0.10, 0.145, 0.066), (1.0 - broad) * 0.75);
     color *= 1.0 - wetness * 0.20;
-    gl_FragColor = vec4(litScene(color), edge * 0.97);
+    float film = wetness * broad * (0.82 + 0.18 * ribs);
+    vec3 reflection = wetReflection(normal, film, 0.91, 1.0);
+    gl_FragColor = vec4(litScene(color) + reflection, edge * 0.97);
     #include <colorspace_fragment>
   }
 `;
@@ -261,10 +263,11 @@ export function makeCanopy(seed, camera, width, height, clock, weather) {
   function update(dt) {
     const strength = weather.windStrength.value;
     const travel = weather.windTravel.value;
+    const storm = weather.windLevel.value;
     for (const branch of branches) {
       if (dt && strength < 0.0001 && Math.abs(branch.bend) + Math.abs(branch.speed) < 0.0001) continue;
-      const gust = 0.72 + 0.28 * Math.sin(travel * 1.85 + branch.phase);
-      const weight = strength * size * (0.030 + branch.mass * 0.013) * gust;
+      const gust = 0.89 + (0.20 + storm * 0.19) * Math.sin(travel * 1.48 + branch.phase * 0.54);
+      const weight = strength * size * (0.034 + branch.mass * 0.014) * (1.13 + storm * 0.26) * gust;
       branch.speed += ((weight - branch.bend) * (9.1 - branch.mass * 1.9) - branch.speed * 3.4) * dt;
       branch.bend += branch.speed * dt;
       branch.turn = branch.bend / Math.max(1, size) * 4.3;

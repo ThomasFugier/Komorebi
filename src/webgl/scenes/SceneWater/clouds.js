@@ -1,6 +1,7 @@
 import { Group, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { randomStream } from './watershed';
 import { sceneLight } from './lighting';
+import { cloudContour, cloudWave } from './cloudShape';
 
 const SIDES = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const MAX_LOBES = 28;
@@ -31,10 +32,12 @@ const vertexShader = /* glsl */`
   uniform float windStrength;
   uniform float windTravel;
   varying vec2 point;
+  ${cloudWave}
   void main() {
     point = position.xy;
-    float wave = sin(time * 0.68 + point.y * 3.4 + point.x * 1.8 + seed);
-    float swell = cos(time * 0.49 - point.x * 3.7 + point.y * 1.4 - seed);
+    vec2 oscillation = cloudSwell(point, time, seed);
+    float wave = oscillation.x;
+    float swell = oscillation.y;
     float drift = 1.24 * (1.0 - exp(-windTravel * 0.092));
     float flex = windStrength * (0.49 + 0.32 * sin(windTravel * 1.95 - point.x * 1.8 + seed)
       + 0.16 * swell);
@@ -52,18 +55,13 @@ const fragmentShader = /* glsl */`
   uniform float veil;
   varying vec2 point;
 
-  float blendEdge(float a, float b) {
-    float blend = max(0.14 - abs(a - b), 0.0) / 0.14;
-    return min(a, b) - blend * blend * 0.035;
-  }
+  ${cloudContour}
 
   float cloud(vec2 p) {
     float d = 3.0;
     for (int i = 0; i < MAX_LOBES; i++) {
       if (i >= lobeCount) break;
-      vec4 lobe = lobes[i];
-      vec2 q = (p - lobe.xy) / lobe.zw;
-      d = blendEdge(d, (length(q) - 1.0) * min(lobe.z, lobe.w));
+      d = blendCloudEdge(d, cloudLobe(p, lobes[i]), 0.14);
     }
     return d;
   }

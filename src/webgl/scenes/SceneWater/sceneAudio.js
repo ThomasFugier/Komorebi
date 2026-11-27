@@ -228,7 +228,7 @@ export function makeSceneAudio(seed) {
     }
     if (wind > 0.08 && windIn <= 0) {
       windIn = 0.76;
-      play('wind-ambience-' + Math.floor(random() * 2), wind * (0.43 - rain * 0.12));
+      play('wind-ambience-' + Math.floor(random() * 2), Math.min(0.72, wind * (0.43 - rain * 0.12)));
     }
     if (tension > 0.13 && stretchIn <= 0) {
       stretchIn = 0.25 - tension * 0.098;

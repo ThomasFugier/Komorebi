@@ -60,9 +60,10 @@ const leafShader = /* glsl */`
     float gleam = 1.0 - smoothstep(0.004, 0.023, length(dew + vec2(0.013, 0.014)));
     color = mix(color, color * 0.68 + vec3(0.033, 0.088, 0.084) + gleam * 0.64, drop * step(0.45, vSeed));
     color = mix(color, vLeaf * vec3(0.57, 0.73, 0.58) * (0.64 + light * 0.58), smoothstep(1.0, 1.13, r));
-    float sheen = wetSheen(normal, normalize(cameraPosition - vLeafWorld), wetness, 0.84);
-    color += skyReflection * sheen * 0.26 * (1.0 - smoothstep(0.92, 1.12, r));
-    gl_FragColor = vec4(litScene(color * sunVisibility(vLeafWorld, normal)), 1.0);
+    float shade = sunVisibility(vLeafWorld, normal);
+    float film = wetness * (1.0 - smoothstep(0.96, 1.13, r));
+    vec3 reflection = wetReflection(normal, film, 0.90, shade);
+    gl_FragColor = vec4(litScene(color * shade) + reflection, 1.0);
     #include <colorspace_fragment>
   }
 `;

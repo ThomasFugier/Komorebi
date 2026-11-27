@@ -62,7 +62,7 @@ const fragmentShader = /* glsl */`
 
 export function makeWindLines(weather, seed, width, height) {
   const random = randomStream(seed ^ 91457);
-  const count = Math.min(5, 3 + Math.round(width * height / 400));
+  const count = Math.min(10, 7 + Math.round(width * height / 320));
   const span = Math.min(width, height);
   const geometry = new PlaneGeometry(1, 1, 84, 1);
   const style = new InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(DynamicDrawUsage);
@@ -84,37 +84,41 @@ export function makeWindLines(weather, seed, width, height) {
 
   function update(dt) {
     const strength = weather.uniforms.windStrength.value;
+    const storm = weather.uniforms.windLevel.value;
+    const slots = 4 + Math.round((count - 4) * storm);
     if (strength < 0.045) {
       mesh.count = 0;
       return;
     }
     let visible = 0;
-    for (const particle of particles) {
+    for (let i = 0; i < count; i++) {
+      const particle = particles[i];
       if (!particle.duration) {
+        if (i >= slots) continue;
         particle.wait -= dt;
         if (particle.wait > 0) continue;
-        const loop = random() < 0.24;
-        particle.length = span * (0.29 + random() * 0.18) * (loop ? 1.27 : 1);
-        const upwind = particle.length * 0.46 + span * 0.14;
+        const loop = random() < 0.19 + 0.10 * storm;
+        particle.length = span * (0.30 + random() * 0.19 + storm * 0.085) * (loop ? 1.24 : 1);
+        const upwind = particle.length * 0.46 + span * (0.075 + storm * 0.08);
         particle.x = (random() - 0.5) * width * 0.96 - direction.x * upwind;
         particle.z = (random() - 0.5) * height * 0.86 - direction.y * upwind;
         particle.y = 0.54 + random() * 1.25;
-        particle.width = 0.042 + random() * 0.026;
+        particle.width = 0.047 + random() * 0.026 + storm * 0.024;
         particle.curl = (random() < 0.40 ? -1 : 1) * (loop ? 1.17 + random() * 0.53 : 0.28 + random() * 0.63);
         particle.age = 0;
-        particle.duration = 1.21 + random() * 0.82;
+        particle.duration = 2.84 + random() * 1.00 - storm * 0.38;
       }
-      particle.age += dt * (0.81 + strength * 0.49);
+      particle.age += dt * (0.92 + storm * (0.14 + strength * 0.078));
       const t = particle.age / particle.duration;
       if (t >= 1) {
         particle.duration = 0;
-        particle.wait = 0.70 + random() * 1.01;
+        particle.wait = 0.85 + random() * 1.25 - storm * 0.66;
         continue;
       }
-      const drift = span * (0.13 + strength * 0.27) * dt;
+      const drift = span * (0.05 + strength * 0.092 + storm * 0.045) * dt;
       particle.x += direction.x * drift;
       particle.z += direction.y * drift;
-      const opacity = Math.sin(Math.PI * t) ** 0.90 * Math.min(0.42, strength * 0.64);
+      const opacity = Math.sin(Math.PI * t) ** 0.90 * Math.min(0.50, 0.095 + strength * (0.32 + storm * 0.055));
       stamp.position.set(particle.x, particle.y, particle.z);
       stamp.scale.set(particle.length, 1, particle.length);
       stamp.updateMatrix();

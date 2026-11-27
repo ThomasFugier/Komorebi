@@ -19,6 +19,7 @@ import { installTiltShift } from './tiltShift';
 import { installSunRays } from './sunRays';
 import { makeSunShadows } from './sunShadows';
 import { makeWindLines } from './windLines';
+import { makeAirMotes } from './airMotes';
 import { padAt, STEP, stepPads } from './physics';
 
 export default class SceneWater extends Scene {
@@ -42,7 +43,7 @@ export default class SceneWater extends Scene {
     this.tiltShiftTexel = installTiltShift(this.$postfx);
     this.sunShadows = makeSunShadows(this, this.$postfx, this.clock, this.lighting.uniforms);
     this.atmosphere = { ...this.weather.uniforms, ...this.lighting.uniforms, ...this.sunShadows.uniforms };
-    installSunRays(this.$postfx, this.clock, this.atmosphere);
+    this.resizeSunRays = installSunRays(this.$postfx, this.clock, this.atmosphere, this.camera);
     this.lighting.update(0, this.weather.uniforms.cloudCover.value, now, true);
     this.sceneAudio = makeSceneAudio(seed);
     this.onPadContact = (x, speed) => this.sceneAudio.collision(x * 2 / this.width, speed);
@@ -71,6 +72,7 @@ export default class SceneWater extends Scene {
     this.camera.top = worldHeight / 2;
     this.camera.bottom = -worldHeight / 2;
     this.camera.updateProjectionMatrix();
+    this.resizeSunRays();
     if (!this.world || Math.abs(this.width - worldWidth) > 0.45 || Math.abs(this.height - worldHeight) > 0.45) {
       this.width = worldWidth;
       this.height = worldHeight;
@@ -113,7 +115,9 @@ export default class SceneWater extends Scene {
     this.splash = makeSplash(this.watershed);
     this.fish = makeFish(this.watershed, this.width, this.height);
     this.windLines = makeWindLines(this.weather, this.seed, this.width, this.height);
-    this.rain = makeRain(this.watershed, this.width, this.height, this.camera.position.y, this.weather, this.sceneAudio.impact);
+    this.airMotes = makeAirMotes(this.seed, this.width, this.height, this.atmosphere);
+    this.rain = makeRain(this.watershed, this.width, this.height, this.camera.position.y, this.weather,
+      this.sceneAudio.impact, this.splash.rainImpact);
     this.rain.setEnabled(this.weather.rain);
     this.canopy = makeCanopy(this.seed, this.camera, this.width, this.height, this.clock, this.atmosphere);
     const { terrain, broadLeaves, groundAt } = makeTerrain(this.watershed, this.width, this.height, this.clock,
@@ -128,6 +132,7 @@ export default class SceneWater extends Scene {
       this.fish.school,
       this.rain.group,
       this.windLines.mesh,
+      this.airMotes.mesh,
       this.splash.mesh,
       makeClouds(this.seed, this.camera, this.width, this.height, this.clock, this.atmosphere),
       this.canopy.group
@@ -244,6 +249,7 @@ export default class SceneWater extends Scene {
     this.rain.setEnabled(this.weather.rain);
     this.lighting.update(dt, this.weather.uniforms.cloudCover.value, now, false, this.previewMinutes);
     this.windLines.update(dt);
+    this.airMotes.update(dt);
     this.canopy.update(dt);
     this.accumulator += dt;
     const held = this.pointer.grabbed;

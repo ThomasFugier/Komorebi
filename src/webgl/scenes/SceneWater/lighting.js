@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { makeSolarLocation, solarPosition } from '../../../solar';
 
 const profiles = {
   dawn:   { tint: [1.24, 0.86, 0.91], fill: [0.032, 0.014, 0.045], sky: [1.07, 0.76, 0.87], sun: [-0.86, 0.41, -0.29], exposure: 0.67, saturation: 0.95, vignette: 0.21, glint: 0.060 },
@@ -8,41 +9,36 @@ const profiles = {
   night:  { tint: [0.32, 0.52, 0.91], fill: [0.008, 0.014, 0.045], sky: [0.54, 0.82, 1.34], sun: [-0.23, 0.71, 0.65], exposure: 0.44, saturation: 0.84, vignette: 0.35, glint: 0.053 },
 };
 
-const dayCycle = [
-  [0, 'night'], [4.9, 'night'], [6.35, 'dawn'], [8.5, 'day'],
-  [15.6, 'day'], [18.1, 'sunset'], [19.55, 'dusk'], [21.15, 'night'], [24, 'night'],
-];
-
-function solarAt(hour) {
-  const clamp = t => Math.max(0, Math.min(1, t));
-  const smooth = t => { const s = clamp(t); return s * s * (3 - 2 * s); };
-  const path = Math.PI * clamp((hour - 5.75) / 13.05);
-  const arc = Math.sin(path);
-  const sunPower = smooth((hour - 5.05) / 1.7) * (1 - smooth((hour - 18.25) / 1.55));
-  const daylight = [-Math.cos(path) * 0.95, 0.23 + arc * 0.77, -0.30 - arc * 0.24];
-  const sun = profiles.night.sun.map((value, i) => value + (daylight[i] - value) * sunPower);
-  return { sun, sunPower };
+function smooth(min, max, value) {
+  const t = Math.min(1, Math.max(0, (value - min) / (max - min)));
+  return t * t * (3 - 2 * t);
 }
 
-export function lightAt(now, minutes = null) {
-  const date = new Date(now);
-  const hour = minutes === null ? date.getHours() + (date.getMinutes() + date.getSeconds() / 60) / 60 : minutes / 60;
-  const next = dayCycle.findIndex(([at]) => at > hour);
-  const [start, from] = dayCycle[next - 1];
-  const [end, to] = dayCycle[next];
-  const solar = solarAt(hour);
-  if (from === to) return { ...profiles[from], ...solar };
-  const t = (hour - start) / (end - start);
-  const blend = t * t * (3 - 2 * t);
-  const a = profiles[from], b = profiles[to];
-  const mix = (x, y) => x + (y - x) * blend;
+const mix = (a, b, t) => a + (b - a) * t;
+const mixVector = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
+
+function blendLight(a, b, t) {
   return {
-    tint: a.tint.map((x, i) => mix(x, b.tint[i])),
-    fill: a.fill.map((x, i) => mix(x, b.fill[i])),
-    sky: a.sky.map((x, i) => mix(x, b.sky[i])),
-    ...solar,
-    exposure: mix(a.exposure, b.exposure), saturation: mix(a.saturation, b.saturation),
-    vignette: mix(a.vignette, b.vignette), glint: mix(a.glint, b.glint),
+    tint: mixVector(a.tint, b.tint, t),
+    fill: mixVector(a.fill, b.fill, t),
+    sky: mixVector(a.sky, b.sky, t),
+    exposure: mix(a.exposure, b.exposure, t),
+    saturation: mix(a.saturation, b.saturation, t),
+    vignette: mix(a.vignette, b.vignette, t),
+    glint: mix(a.glint, b.glint, t),
+  };
+}
+
+export function lightAt(now, minutes, location) {
+  const instant = minutes === null ? now : location.previewAt(now, minutes);
+  const { sun, altitude } = solarPosition(instant, location.latitude, location.longitude);
+  const twilight = blendLight(profiles.night, profiles.dusk, smooth(-12, -4, altitude));
+  const gold = blendLight(profiles.sunset, profiles.dawn, smooth(-0.18, 0.18, sun[0]));
+  const horizon = blendLight(twilight, gold, smooth(-6, 1.5, altitude));
+  return {
+    ...blendLight(horizon, profiles.day, smooth(1, 17, altitude)),
+    sun: mixVector(profiles.night.sun, sun, smooth(-9, 0, altitude)),
+    sunPower: smooth(0, 13, altitude),
   };
 }
 
@@ -55,12 +51,26 @@ export const sceneLight = /* glsl */`
   uniform float skyGlint;
   uniform float sunPower;
 
-  float wetSheen(vec3 normal, vec3 view, float moisture, float gloss) {
+  vec3 wetReflection(vec3 normal, float moisture, float gloss, float visibility) {
+    vec3 view = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     vec3 sun = normalize(sunDirection);
-    float facing = smoothstep(0.0, 0.63, dot(normal, sun));
-    float reflection = pow(max(0.0, dot(normal, normalize(sun + view))), mix(11.0, 46.0, gloss));
-    float strength = moisture * (0.27 + 0.73 * sunPower);
-    return reflection * strength * (0.38 + 0.62 * facing);
+    float facing = smoothstep(0.0, 0.32, dot(normal, sun));
+    float alignment = max(0.0, dot(normal, normalize(sun + view)));
+    float focus = mix(46.0, 142.0, gloss);
+    // Soften subpixel highlights as wind moves the surface.
+    float footprint = 1.0 + fwidth(alignment) * focus;
+    float highlight = pow(alignment, focus / footprint) / sqrt(footprint);
+    vec3 sunlight = mix(vec3(1.0, 0.93, 0.81), skyReflection, 0.58);
+    vec3 direct = sunlight * highlight * facing * sunPower * visibility * mix(0.66, 1.28, gloss);
+
+    vec3 reflected = reflect(-view, normal);
+    float skyFacing = smoothstep(0.03, 0.50, reflected.y);
+    vec3 skyCenter = normalize(vec3(-0.23, 0.93, 0.27));
+    float skyHighlight = pow(max(0.0, dot(reflected, skyCenter)), mix(9.0, 31.0, gloss));
+    float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), 5.0);
+    vec3 sky = skyReflection * skyFacing * (skyHighlight * mix(0.12, 0.31, gloss) + fresnel * 0.32);
+    sky *= 0.12 + 0.88 * clamp(sunPower + cloudCover * 0.72, 0.0, 1.0);
+    return moisture * (direct + sky);
   }
 
   vec3 litScene(vec3 color) {
@@ -73,6 +83,7 @@ export function makeLighting(initial, postfx) {
   let fixed = Object.hasOwn(profiles, initial) ? profiles[initial] : null;
   const profile = fixed ?? profiles.day;
   let sampled = profile, lastSecond = NaN, lastMinutes = null;
+  let location = makeSolarLocation();
   const uniforms = {
     sceneTint: { value: new Vector3(...profile.tint) },
     sceneFill: { value: new Vector3(...profile.fill) },
@@ -81,7 +92,15 @@ export function makeLighting(initial, postfx) {
     skyGlint: { value: profile.glint },
     sunPower: { value: 0 },
   };
-  const lighting = { uniforms, update, useClock() { if (fixed) { fixed = null; lastSecond = NaN; } } };
+  const lighting = {
+    uniforms, update,
+    clockAt(now) { return location.clockAt(now); },
+    setLocation(coordinates) {
+      location = makeSolarLocation(coordinates);
+      lastSecond = NaN;
+    },
+    useClock() { if (fixed) { fixed = null; lastSecond = NaN; } },
+  };
   const grade = postfx.compositeMat.uniforms;
   const target = new Vector3();
 
@@ -94,7 +113,7 @@ export function makeLighting(initial, postfx) {
     if (!fixed && (second !== lastSecond || minutes !== lastMinutes)) {
       lastSecond = second;
       lastMinutes = minutes;
-      sampled = lightAt(now, minutes);
+      sampled = lightAt(now, minutes, location);
     }
     const p = sampled;
     const weight = immediate ? 1 : 1 - Math.exp(-dt * 3.25);

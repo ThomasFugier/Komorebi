@@ -63,6 +63,7 @@ const dropShader = /* glsl */`
 `;
 
 const splashShader = /* glsl */`
+  uniform float intensity;
   varying vec2 vUv;
   varying float vLife;
   void main() {
@@ -72,12 +73,8 @@ const splashShader = /* glsl */`
     float first = 1.0 - smoothstep(0.018, 0.095, abs(r - 0.78));
     float second = (1.0 - smoothstep(0.027, 0.115, abs(r - 0.50))) * smoothstep(0.12, 0.31, t);
     float arc = 0.63 + 0.37 * smoothstep(-0.35, 0.70, p.y + p.x * 0.36);
-    float bead = 1.0 - smoothstep(0.09, 0.20, r);
-    bead += (1.0 - smoothstep(0.035, 0.082, length(p - vec2(-0.42, 0.18) * t * 3.0))) * 0.71;
-    bead += (1.0 - smoothstep(0.035, 0.071, length(p - vec2(0.33, -0.44) * t * 3.0))) * 0.62;
-    float ripple = (first * 0.49 + second * 0.23) * pow(1.0 - t, 1.28) * arc;
-    float spray = bead * 0.74 * (1.0 - smoothstep(0.035, 0.30, t));
-    gl_FragColor = vec4(0.71, 0.96, 0.99, min(0.94, ripple + spray));
+    float ripple = (first * 0.22 + second * 0.080) * pow(1.0 - t, 1.35) * arc * mix(0.52, 1.0, intensity);
+    gl_FragColor = vec4(0.71, 0.96, 0.99, ripple);
     #include <colorspace_fragment>
   }
 `;
@@ -96,7 +93,7 @@ function particles(geometry, fragmentShader, count, renderOrder, uniforms = {}, 
   return { mesh, data };
 }
 
-export function makeRain(watershed, width, height, cameraHeight, weather, onImpact) {
+export function makeRain(watershed, width, height, cameraHeight, weather, onImpact, onSpray) {
   const group = new Group();
   group.name = 'rain';
   group.visible = false;
@@ -106,7 +103,7 @@ export function makeRain(watershed, width, height, cameraHeight, weather, onImpa
   const drops = particles(new PlaneGeometry(1, 1), dropShader, count, 5,
     { intensity, cameraHeight: { value: cameraHeight } }, dropVertex);
   const splashCount = Math.min(108, Math.ceil(count * 0.38));
-  const splashes = particles(new PlaneGeometry(2, 2).rotateX(-Math.PI / 2), splashShader, splashCount, 4);
+  const splashes = particles(new PlaneGeometry(2, 2).rotateX(-Math.PI / 2), splashShader, splashCount, 4, { intensity });
   drops.mesh.name = 'rain-streaks';
   splashes.mesh.name = 'rain-splashes';
   group.add(drops.mesh, splashes.mesh);
@@ -145,7 +142,10 @@ export function makeRain(watershed, width, height, cameraHeight, weather, onImpa
     impact.angle = random() * Math.PI * 2;
     impact.radius = 0.24 + random() * 0.28;
     impact.duration = 0.31 + random() * 0.31;
-    if (Math.abs(x) < width * 0.5 && Math.abs(z) < height * 0.51) onImpact(x * 2 / width, intensity.value);
+    if (Math.abs(x) < width * 0.5 && Math.abs(z) < height * 0.51) {
+      onImpact(x * 2 / width, intensity.value);
+      onSpray(x, z, intensity.value);
+    }
   }
 
   function setEnabled(value) {

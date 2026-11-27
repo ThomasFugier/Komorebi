@@ -3,6 +3,8 @@ import PostFX from './core/webgl/modules/PostFX';
 import SceneWater from './webgl/scenes/SceneWater';
 import { BIOMES } from './webgl/scenes/SceneWater/watershed';
 import { mountSettings } from './settings';
+import { mountMenuCloud } from './menuCloud';
+import { fetchSolarCoordinates } from './solar';
 
 const params = new URLSearchParams(window.location.search);
 const requestedBiome = params.get('biome');
@@ -31,11 +33,15 @@ const postfx = new PostFX(renderer, { bloom: false, exposure: 0.84, saturation: 
 const biome = pickBiome();
 rememberBiome(biome);
 const scene = new SceneWater(biome, seed, {
-  rain: booleanOption('rain'), wind: booleanOption('wind'),
+  rain: booleanOption('rain'), wind: booleanOption('wind') ?? params.get('wind'),
   weather: params.get('weather'), light: params.get('light'),
 }, renderer.domElement, postfx);
 
 const toggleSound = mountSettings(scene);
+fetchSolarCoordinates().then(coordinates => {
+  if (coordinates) scene.lighting.setLocation(coordinates);
+});
+const drawMenuCloud = mountMenuCloud(document.getElementById('menu-cloud'));
 const unlockAudio = scene.sceneAudio.unlock;
 window.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
 window.addEventListener('keydown', event => {
@@ -65,4 +71,5 @@ renderer.setAnimationLoop(now => {
   lastFrame = now;
   scene.onUpdate({ deltaTime });
   postfx.render(scene, scene.camera);
+  drawMenuCloud(now);
 });

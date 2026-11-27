@@ -1,43 +1,62 @@
 const weekdays = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
+const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const conditions = { clear: 'Dégagé', cloudy: 'Nuageux', rain: 'Pluie' };
+const twoDigits = value => String(value).padStart(2, '0');
 
 export function mountSettings(scene) {
   const audio = scene.sceneAudio;
   const mutePreference = 'nenuphars:muted';
-  const gear = document.getElementById('settings-toggle');
-  const panel = document.getElementById('settings-panel');
+  const controls = document.getElementById('scene-controls');
+  const triggers = [...controls.querySelectorAll('[data-panel]')];
   const clock = document.getElementById('scene-time');
+  const date = document.getElementById('scene-date');
   const day = document.getElementById('scene-day');
   const slider = document.getElementById('time-slider');
   const output = document.getElementById('time-value');
   const realtime = document.getElementById('realtime-toggle');
   const sound = document.getElementById('sound-setting');
-  const weather = [...panel.querySelectorAll('[data-weather]')];
+  const weather = document.getElementById('weather-trigger');
   try { audio.setMuted(localStorage.getItem(mutePreference) === '1'); } catch {}
 
   let preview = null;
   let lastTime;
-  let lastDay;
+  let lastDate;
+  let activeTrigger = null;
+
   function refreshClock() {
-    const now = new Date();
-    const total = preview ?? (now.getHours() * 60 + now.getMinutes());
+    const local = scene.lighting.clockAt(Date.now());
+    const total = preview ?? (local.hour * 60 + local.minute);
     if (total !== lastTime) {
       lastTime = total;
       const hour = Math.floor(total / 60);
       const minute = total % 60;
-      const time = [hour, minute].map(value => String(value).padStart(2, '0')).join(':');
+      const time = twoDigits(hour) + ':' + twoDigits(minute);
       const suffix = hour < 12 ? 'am' : 'pm';
-      const display = (hour % 12 || 12) + (minute ? ':' + String(minute).padStart(2, '0') : '') + suffix;
+      const display = (hour % 12 || 12) + (minute ? ':' + twoDigits(minute) : '') + suffix;
       clock.textContent = display;
       clock.dateTime = time;
       slider.value = String(total);
       slider.setAttribute('aria-valuetext', time);
       output.value = display;
     }
-    const weekday = now.getDay();
-    if (weekday !== lastDay) {
-      lastDay = weekday;
-      day.textContent = weekdays[weekday];
+    const localDate = [local.year, twoDigits(local.month), twoDigits(local.day)].join('-');
+    if (localDate !== lastDate) {
+      lastDate = localDate;
+      date.dateTime = localDate;
+      const calendar = new Date(Date.UTC(local.year, local.month - 1, local.day));
+      date.textContent = dateFormat.format(calendar);
+      day.textContent = weekdays[calendar.getUTCDay()];
     }
+  }
+
+  function refreshWeather() {
+    const current = scene.weather;
+    const mode = current.mode !== 'auto' ? current.mode
+      : current.rain ? 'rain' : current.uniforms.cloudCover.value > 0.34 ? 'cloudy' : 'clear';
+    if (weather.dataset.conditions === mode) return;
+    weather.dataset.conditions = mode;
+    controls.dataset.sky = mode;
+    weather.setAttribute('aria-label', 'Météo, ' + conditions[mode].toLowerCase());
   }
 
   function useTime(minutes) {
@@ -47,15 +66,19 @@ export function mountSettings(scene) {
     refreshClock();
   }
 
-  function syncWeather() {
-    for (const button of weather) {
-      button.setAttribute('aria-pressed', String(button.dataset.weather === scene.weather.mode));
+  function bindOptions(key, read, write) {
+    const buttons = [...controls.querySelectorAll('[data-' + key + ']')];
+    function sync() {
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset[key] === read()));
     }
+    for (const button of buttons) {
+      button.addEventListener('click', () => { write(button.dataset[key]); sync(); refreshWeather(); });
+    }
+    sync();
   }
 
   function syncSound() {
-    sound.textContent = audio.muted ? 'Coupé' : 'Activé';
-    sound.setAttribute('aria-checked', String(!audio.muted));
+    sound.setAttribute('aria-pressed', String(!audio.muted));
   }
 
   function toggleSound() {
@@ -65,33 +88,46 @@ export function mountSettings(scene) {
     syncSound();
   }
 
-  function show(open) {
-    panel.hidden = !open;
-    gear.setAttribute('aria-expanded', String(open));
+  function openPanel(trigger) {
+    activeTrigger = trigger;
+    for (const button of triggers) {
+      const open = button === trigger;
+      button.setAttribute('aria-expanded', String(open));
+      document.getElementById(button.dataset.panel).hidden = !open;
+    }
   }
 
-  gear.addEventListener('click', () => show(panel.hidden));
-  document.addEventListener('pointerdown', event => {
-    if (!panel.hidden && !panel.contains(event.target) && !gear.contains(event.target)) show(false);
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !panel.hidden) {
-      show(false);
-      gear.focus();
-    }
-  });
-  slider.addEventListener('input', () => useTime(Number(slider.value)));
-  realtime.addEventListener('click', () => useTime(null));
-  for (const button of weather) {
-    button.addEventListener('click', () => {
-      scene.weather.setMode(button.dataset.weather);
-      syncWeather();
+  for (const trigger of triggers) {
+    trigger.addEventListener('click', event => {
+      openPanel(activeTrigger === trigger ? null : trigger);
+      if (activeTrigger && event.detail === 0) {
+        document.getElementById(trigger.dataset.panel).querySelector('input, button').focus();
+      }
     });
   }
+  document.addEventListener('pointerdown', event => {
+    if (activeTrigger && !controls.contains(event.target)) openPanel(null);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && activeTrigger) {
+      const trigger = activeTrigger;
+      openPanel(null);
+      trigger.focus();
+    }
+  });
+
+  slider.addEventListener('input', () => useTime(Number(slider.value)));
+  realtime.addEventListener('click', () => useTime(null));
+  bindOptions('weather', () => scene.weather.mode, scene.weather.setMode);
+  bindOptions('wind', () => scene.weather.windMode, scene.weather.setWindMode);
   sound.addEventListener('click', toggleSound);
-  refreshClock();
-  syncWeather();
+
+  function refresh() {
+    refreshClock();
+    refreshWeather();
+  }
+  refresh();
   syncSound();
-  setInterval(refreshClock, 1000);
+  setInterval(refresh, 1000);
   return toggleSound;
 }

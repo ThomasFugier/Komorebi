@@ -69,22 +69,24 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
     const t = probe.v, flex = t * t;
     const { value, blade } = target;
     const wind = weather.windStrength.value, travel = weather.windTravel.value;
+    const storm = weather.windLevel.value;
     out.copy(probe.at);
     out.z -= value * 0.19 * flex;
     if (target.top) {
       out.x += Math.sin(lastTime * 0.65 + t * 4.1 + blade) * 0.026 * flex;
       out.y += Math.sin(lastTime * 0.72 + t * 2.9 + blade) * 0.041 * flex;
       out.applyMatrix4(target.matrix);
-      const gust = wind * (0.74 + Math.sin(travel * 1.75 + blade * 0.34) * 0.25);
-      out.x += axis.x * gust * flex * 0.45;
-      out.z += axis.y * gust * flex * 0.45;
+      const gust = wind * (0.84 + Math.sin(travel * 1.75 + blade * 0.34) * (0.22 + storm * 0.20));
+      out.x += axis.x * gust * flex * 0.56;
+      out.z += axis.y * gust * flex * 0.56;
     } else {
       out.applyMatrix4(target.matrix);
       const phase = (target.root.x * axis.x + target.root.z * axis.y) * 0.63 - travel * 1.91;
-      const pressure = wind * (0.76 + 0.20 * Math.sin(phase) + 0.11 * Math.sin(phase * 1.63 + 1.7));
-      out.x += axis.x * pressure * 0.63 * flex;
-      out.z += axis.y * pressure * 0.63 * flex;
-      out.y -= pressure * (0.15 + (probe.u - 0.5) * Math.sin(phase * 2.9 + t * 2.6) * 0.20) * flex;
+      const pressure = wind * (0.85 + (0.19 + storm * 0.20) * Math.sin(phase)
+        + storm * 0.12 * Math.sin(phase * 1.63 + 1.7));
+      out.x += axis.x * pressure * 0.72 * flex;
+      out.z += axis.y * pressure * 0.72 * flex;
+      out.y -= pressure * (0.18 + (probe.u - 0.5) * Math.sin(phase * 2.9 + t * 2.6) * (0.26 + storm * 0.16)) * flex;
     }
     out.y -= value * 0.32 * flex;
   }
