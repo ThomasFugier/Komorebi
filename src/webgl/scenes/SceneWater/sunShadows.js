@@ -51,12 +51,14 @@ export function makeSunShadows(scene, postfx, clock, lighting) {
     sunProjection: { value: project },
     shadowTexel: { value: new Vector2(0.83 / SIZE, 0.83 / SIZE) },
   };
+  const renderer = postfx.renderer;
   const previousRender = postfx.render;
   let ready = false, drawnAt = -Infinity;
 
   const render = (view, viewCamera) => {
+    // WebGL validates the shadow sampler even when night lighting skips its lookup.
+    if (view === scene && ready) renderer.initRenderTarget(target);
     if (view === scene && ready && lighting.sunPower.value >= 0.035 && clock.value - drawnAt >= 1 / 24) {
-      const renderer = postfx.renderer;
       const previousMaterial = scene.overrideMaterial;
       const previousTarget = renderer.getRenderTarget();
       direction.copy(lighting.sunDirection.value).normalize();
