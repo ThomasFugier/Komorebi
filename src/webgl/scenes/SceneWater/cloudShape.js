@@ -17,3 +17,12 @@ export const cloudContour = /* glsl */`
     return (length(q) - 1.0) * min(lobe.z, lobe.w);
   }
 `;
+
+export const cloudPearl = /* glsl */`
+  vec3 pearlCloud(float thickness, float crown, float height) {
+    vec3 shade = mix(vec3(0.43, 0.51, 0.72), vec3(0.64, 0.64, 0.83), height);
+    vec3 light = mix(vec3(0.76, 0.76, 0.88), vec3(0.99, 0.93, 0.91), height);
+    float volume = 0.22 + 0.42 * thickness + 0.24 * crown + 0.12 * height;
+    return mix(shade, light, volume);
+  }
+`;

@@ -32,19 +32,20 @@ const dropVertex = /* glsl */`
     float front = perspective(height);
     float back = perspective(height + instanceMatrix[1].y);
     vec4 landing = projectionMatrix * modelViewMatrix * vec4(drop.x, 0.0, drop.z, 1.0);
-    vec2 head = landing.xy * front;
-    vec2 wake = instanceMatrix[1].xz;
-    vec4 previous = projectionMatrix * modelViewMatrix * vec4(drop.x + wake.x, 0.0, drop.z + wake.y, 1.0);
-    vec2 tail = previous.xy * back;
+    vec4 depth = projectionMatrix * modelViewMatrix * vec4(drop, 1.0);
+    vec2 head = landing.xy * (front / depth.w);
+    vec3 lastDrop = drop + instanceMatrix[1].xyz;
+    vec4 previous = projectionMatrix * modelViewMatrix * vec4(lastDrop.x, 0.0, lastDrop.z, 1.0);
+    vec4 previousDepth = projectionMatrix * modelViewMatrix * vec4(lastDrop, 1.0);
+    vec2 tail = previous.xy * (back / previousDepth.w);
     float aspect = projectionMatrix[1][1] / projectionMatrix[0][0];
     vec2 metric = vec2(aspect, 1.0);
     tail.y += 0.0055 * front * (1.0 - smoothstep(0.027, 0.16, length(landing.xy * metric)));
     vec2 along = (tail - head) * metric;
     vec2 across = vec2(-along.y, along.x) / max(0.000001, length(along));
     vec2 center = mix(head, tail, uv.y);
-    center += across / metric * position.x * instanceMatrix[0].x * projectionMatrix[1][1] * min(front, 1.8);
-    vec4 depth = projectionMatrix * modelViewMatrix * vec4(drop, 1.0);
-    gl_Position = vec4(center, depth.z, 1.0);
+    center += across / metric * position.x * instanceMatrix[0].x * projectionMatrix[1][1] * min(front, 1.8) / depth.w;
+    gl_Position = vec4(center, depth.z / depth.w, 1.0);
     vLife = life * (1.0 - smoothstep(cameraHeight * 0.77, cameraHeight * 0.99, height));
   }
 `;

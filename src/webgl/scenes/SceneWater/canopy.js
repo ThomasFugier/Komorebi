@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Group, M
 import { broadLeafShape } from './terrain';
 import { randomStream } from './watershed';
 import { sceneLight } from './lighting';
+import { LEAF_RAIN_DIP, windBend } from './vegetationWind';
 
 const vertexShader = /* glsl */`
   uniform float time;
@@ -14,23 +15,22 @@ const vertexShader = /* glsl */`
   varying vec2 vUv;
   varying vec3 leafWorld;
   varying vec3 leafNormal;
+  ${windBend}
 
   void main() {
     vUv = uv;
     float flex = uv.y * uv.y;
     vec3 positionOnLeaf = position;
-    positionOnLeaf.z -= rainFlex * 0.19 * flex;
     positionOnLeaf.x += sin(time * 0.65 + uv.y * 4.1 + blade) * 0.026 * flex;
     positionOnLeaf.y += sin(time * 0.72 + uv.y * 2.9 + blade) * 0.041 * flex;
-    vec4 world = modelMatrix * vec4(positionOnLeaf, 1.0);
     float gust = windStrength * (0.84 + sin(windTravel * 1.75 + blade * 0.34) * (0.22 + windLevel * 0.20));
-    world.xz += windDirection * gust * flex * 0.56;
-    world.y -= rainFlex * 0.32 * flex;
+    float tilt = leafTilt(gust);
     mat3 model = mat3(modelMatrix);
     vec3 scaleSquared = vec3(dot(model[0], model[0]), dot(model[1], model[1]), dot(model[2], model[2]));
-    leafNormal = normalize(model * (normal / scaleSquared));
-    leafWorld = world.xyz;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    leafNormal = normalize(tiltWithWind(model * (normal / scaleSquared), tilt));
+    leafWorld = modelMatrix[3].xyz + tiltWithWind(model * positionOnLeaf, tilt);
+    leafWorld.y -= rainFlex * ${LEAF_RAIN_DIP} * flex;
+    gl_Position = projectionMatrix * viewMatrix * vec4(leafWorld, 1.0);
   }
 `;
 

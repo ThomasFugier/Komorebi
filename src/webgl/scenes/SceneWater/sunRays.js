@@ -1,12 +1,12 @@
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4 } from 'three';
 
 const sunlight = /* glsl */`
 uniform float uRayCloudCover;
 uniform float uRaySunPower;
+uniform float uRayMoonPower, uRayStarlight;
 uniform float uRayTime;
-uniform vec3 uRaySunDirection;
+uniform vec3 uRaySunDirection, uRayMoonDirection;
 uniform mat4 uRayViewToWorld;
-uniform vec3 uRayViewUp;
 uniform mat4 uRaySunProjection;
 uniform highp sampler2DShadow uRaySunDepth;
 
@@ -28,7 +28,7 @@ float rayNoise(vec2 p) {
     mix(rayHash(cell + vec2(0.0, 1.0)), rayHash(cell + vec2(1.0, 1.0)), f.x), f.y);
 }
 
-float sunlitAir(vec3 position) {
+float litAir(vec3 position) {
   vec3 p = (uRaySunProjection * vec4(position, 1.0)).xyz * 0.5 + 0.5;
   if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
   return texture(uRaySunDepth, vec3(p.xy, p.z - 0.0011));
@@ -36,23 +36,31 @@ float sunlitAir(vec3 position) {
 
 // Integrate the light between the water and the upper canopy along the camera ray.
 float canopyTransmission(vec2 uv, float drift) {
-  vec3 origin = (uRayViewToWorld * vec4(uv * 2.0 - 1.0, 0.0, 1.0)).xyz;
-  vec3 ray = uRayViewUp / uRayViewUp.y;
+  vec2 screen = uv * 2.0 - 1.0;
+  vec4 from = uRayViewToWorld * vec4(screen, -1.0, 1.0);
+  vec4 to = uRayViewToWorld * vec4(screen, 1.0, 1.0);
+  vec3 origin = from.xyz / from.w;
+  vec3 ray = to.xyz / to.w - origin;
+  ray /= ray.y;
   vec3 base = origin - ray * origin.y;
   float light = 0.0;
   for (int i = 0; i < 5; i++) {
     float height = 0.4 + (float(i) + drift) * 0.87;
-    light += sunlitAir(base + ray * height);
+    light += litAir(base + ray * height);
   }
   return light * 0.2;
 }
 
-vec3 sunRayColor(vec2 uv) {
+vec3 canopyRays(vec2 uv) {
   float clear = 1.0 - smoothstep(0.025, 0.42, uRayCloudCover);
-  float strength = smoothstep(0.66, 0.83, uExposure) * smoothstep(0.13, 0.67, uRaySunPower) * clear;
+  bool moon = uRaySunPower < 0.035;
+  float strength = moon
+    ? 0.78 * smoothstep(0.055, 0.74, uRayMoonPower) * uRayStarlight * clear
+    : smoothstep(0.66, 0.83, uExposure) * smoothstep(0.13, 0.67, uRaySunPower) * clear;
   if (strength < 0.001) return vec3(0.0);
 
-  float sourceX = clamp(0.47 + uRaySunDirection.x * 0.45, 0.12, 0.84);
+  vec3 direction = moon ? uRayMoonDirection : uRaySunDirection;
+  float sourceX = clamp(0.47 + direction.x * 0.45, 0.12, 0.84);
   float down = 1.14 - uv.y;
   // Like the rain projection, the pattern expands away from the optical center.
   float height = clamp((uv.y - 0.29) / 0.85, 0.0, 1.0);
@@ -75,13 +83,15 @@ vec3 sunRayColor(vec2 uv) {
   float transmission = canopyTransmission(uv, 0.44 + 0.12 * airDensity);
   float haze = spread * (0.026 + 0.019 * airDensity);
   float beams = shafts * distanceFade * (0.095 + airDensity * 0.037);
-  vec3 gold = vec3(1.0, 0.88, 0.73) * (haze + beams * mix(0.30, 1.0, transmission));
+  vec3 tint = moon ? vec3(1.0, 0.87, 0.64) : vec3(1.0, 0.88, 0.73);
+  vec3 shaftsColor = tint * (haze + beams * mix(moon ? 0.52 : 0.30, 1.0, transmission));
+  if (moon) return shaftsColor * strength;
 
   float radius = length(vec2((uv.x - sourceX) * 0.88, down));
   float arc = radius - 0.36;
   vec3 prism = vec3(rayGlow(arc - 0.020, 0.034), rayGlow(arc, 0.028), rayGlow(arc + 0.020, 0.035));
   prism *= rayGlow(fan - 0.02, 0.29) * vec3(1.0, 0.76, 0.86) * 0.014;
-  return (gold + prism) * strength;
+  return (shaftsColor + prism) * strength;
 }
 `;
 
@@ -89,26 +99,26 @@ export function installSunRays(postfx, clock, atmosphere, camera) {
   const material = postfx.compositeMat;
   const gradeStart = 'c = uToneMapping ?';
   const viewToWorld = new Matrix4();
-  const viewUp = new Vector3();
   function resize(view = camera) {
     viewToWorld.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
-    view.getWorldDirection(viewUp).negate();
   }
   resize();
   if (!material.fragmentShader.includes(gradeStart)) return resize;
   if (!material.uniforms.uRayCloudCover) {
     material.fragmentShader = material.fragmentShader
       .replace('void main()', sunlight + '\nvoid main()')
-      .replace(gradeStart, 'c += sunRayColor(vUv);\n    ' + gradeStart);
+      .replace(gradeStart, 'c += canopyRays(vUv);\n    ' + gradeStart);
     material.needsUpdate = true;
   }
   material.uniforms.uRayTime = clock;
   material.uniforms.uRayCloudCover = atmosphere.cloudCover;
   material.uniforms.uRaySunPower = atmosphere.sunPower;
   material.uniforms.uRaySunDirection = atmosphere.sunDirection;
+  material.uniforms.uRayMoonPower = atmosphere.moonPower;
+  material.uniforms.uRayMoonDirection = atmosphere.moonDirection;
+  material.uniforms.uRayStarlight = atmosphere.starlight;
   material.uniforms.uRaySunProjection = atmosphere.sunProjection;
   material.uniforms.uRaySunDepth = atmosphere.sunDepth;
   material.uniforms.uRayViewToWorld = { value: viewToWorld };
-  material.uniforms.uRayViewUp = { value: viewUp };
   return resize;
 }

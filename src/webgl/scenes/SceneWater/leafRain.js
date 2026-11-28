@@ -3,6 +3,7 @@ import {
   MeshBasicMaterial, Object3D, SphereGeometry, Vector3
 } from 'three';
 import { randomStream } from './watershed';
+import { LEAF_RAIN_DIP, leafTilt } from './vegetationWind';
 
 const CAPACITY = 64;
 const PROBES = [[0.5, 0.63], [0.5, 1], [0.14, 0.63], [0.5, 0.82]];
@@ -37,7 +38,7 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
       const error = (uv.getX(i) - u) ** 2 + (uv.getY(i) - v) ** 2;
       if (error < best) { best = error; index = i; }
     }
-    return { at: new Vector3().fromBufferAttribute(position, index), u: uv.getX(index), v: uv.getY(index) };
+    return { at: new Vector3().fromBufferAttribute(position, index), v: uv.getY(index) };
   });
 
   function register(matrix, flex, top, blade = 0) {
@@ -60,9 +61,10 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
   });
   const falling = [];
   const projection = new Matrix4();
-  const point = new Vector3(), tip = new Vector3(), side = new Vector3(), segmentEnd = new Vector3();
+  const point = new Vector3(), tip = new Vector3(), side = new Vector3();
   const stamp = new Object3D();
   const axis = weather.windDirection.value;
+  const hinge = new Vector3(axis.y, 0, -axis.x);
   let lastTime = 0, tallestLeaf = 0;
 
   function sample(target, probe, out) {
@@ -71,30 +73,23 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
     const wind = weather.windStrength.value, travel = weather.windTravel.value;
     const storm = weather.windLevel.value;
     out.copy(probe.at);
-    out.z -= value * 0.19 * flex;
+    let pressure;
     if (target.top) {
       out.x += Math.sin(lastTime * 0.65 + t * 4.1 + blade) * 0.026 * flex;
       out.y += Math.sin(lastTime * 0.72 + t * 2.9 + blade) * 0.041 * flex;
-      out.applyMatrix4(target.matrix);
-      const gust = wind * (0.84 + Math.sin(travel * 1.75 + blade * 0.34) * (0.22 + storm * 0.20));
-      out.x += axis.x * gust * flex * 0.56;
-      out.z += axis.y * gust * flex * 0.56;
+      pressure = wind * (0.84 + Math.sin(travel * 1.75 + blade * 0.34) * (0.22 + storm * 0.20));
     } else {
-      out.applyMatrix4(target.matrix);
       const phase = (target.root.x * axis.x + target.root.z * axis.y) * 0.63 - travel * 1.91;
-      const pressure = wind * (0.85 + (0.19 + storm * 0.20) * Math.sin(phase)
+      pressure = wind * (0.85 + (0.19 + storm * 0.20) * Math.sin(phase)
         + storm * 0.12 * Math.sin(phase * 1.63 + 1.7));
-      out.x += axis.x * pressure * 0.72 * flex;
-      out.z += axis.y * pressure * 0.72 * flex;
-      out.y -= pressure * (0.18 + (probe.u - 0.5) * Math.sin(phase * 2.9 + t * 2.6) * (0.26 + storm * 0.16)) * flex;
     }
-    out.y -= value * 0.32 * flex;
+    out.applyMatrix4(target.matrix).sub(target.root).applyAxisAngle(hinge, leafTilt(pressure)).add(target.root);
+    out.y -= value * LEAF_RAIN_DIP * flex;
   }
 
   function intercept(fromX, fromZ, fromY, toX, toZ, toY, velocity) {
     if (fromY <= toY || toY > tallestLeaf) return false;
-    point.set(fromX, 0, fromZ).applyMatrix4(projection);
-    segmentEnd.set(toX, 0, toZ).applyMatrix4(projection);
+    const m = projection.elements;
     const inverseFall = 1 / (fromY - toY);
     let hit, highest = toY;
     for (const target of targets) {
@@ -102,8 +97,12 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
       if (!target.inView || y < highest || y > fromY || target.cooldown > 0) continue;
       const perspective = 1 / (1 - Math.min(0.953, y / camera.position.y) * 0.94);
       const t = (fromY - y) * inverseFall;
-      const dx = (point.x + (segmentEnd.x - point.x) * t) * perspective - target.screen.x;
-      const dy = (point.y + (segmentEnd.y - point.y) * t) * perspective - target.screen.y;
+      const x = fromX + (toX - fromX) * t;
+      const z = fromZ + (toZ - fromZ) * t;
+      // Match the rain shader: project the landing position with the drop's depth.
+      const scale = perspective / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+      const dx = (m[0] * x + m[8] * z + m[12]) * scale - target.screen.x;
+      const dy = (m[1] * x + m[9] * z + m[13]) * scale - target.screen.y;
       const along = (dx * target.by - dy * target.bx) * target.inverse;
       const across = (target.ax * dy - target.ay * dx) * target.inverse;
       if (along * along + across * across > 0.77) continue;
@@ -132,12 +131,12 @@ export function makeLeafRain(camera, watershed, bankLeaves, canopy, weather) {
     mesh.setMatrixAt(mesh.count++, stamp.matrix);
   }
 
-  function update(dt, time, active, groundAt, splash) {
+  function update(dt, time, active, groundAt, splash, view) {
     lastTime = time;
     bankBeads.count = canopyBeads.count = 0;
     tallestLeaf = 0;
     if (active) {
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
       canopy.updateWorldMatrix(true, true);
     }
     let flexChanged = false;

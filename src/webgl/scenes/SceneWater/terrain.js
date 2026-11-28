@@ -8,23 +8,9 @@ import { makeAquaticPlants } from './aquaticPlants';
 import { riverCurrent } from './motion';
 import { MAX_SURFACE_RISE } from './wake';
 import { castSunShadow, shadowLight } from './sunShadows';
+import { LEAF_RAIN_DIP, windBend } from './vegetationWind';
 
-const noise = `
-float hash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1., 0.)), w.x),
-             mix(hash(i + vec2(0., 1.)), hash(i + 1.), w.x), w.y);
-}
-float patches(vec2 p) {
-  return noise(p) * 0.61 + noise(p * 2.14 + 4.) * 0.26 + noise(p * 5.7) * 0.13;
-}
-`;
+import { noise, waterPalette } from './waterPalette';
 
 const waterSwell = /* glsl */ `
 vec3 swellAt(vec2 p, float t, float wind) {
@@ -336,6 +322,7 @@ uniform vec3 moonDirection;
 uniform vec2 moonLimb;
 uniform float moonPhase;
 uniform float moonPower;
+uniform float moonVisibility;
 uniform float starlight;
 uniform float rainAmount;
 uniform float wakeActive;
@@ -351,6 +338,7 @@ varying float surfaceY;
 ${sceneLight}
 ${shadowLight}
 ${noise}
+${waterPalette}
 ${waterSwell}
 #ifdef RIVER_CURRENT
   varying float currentLane;
@@ -386,18 +374,20 @@ vec4 reflectedMoon(vec2 position, vec2 ripples, vec2 wakeSlope) {
   float reach = length(offset);
   if (reach > 3.45) return vec4(0.0);
   vec2 warped = offset + ripples * 5.4 + wakeSlope * 0.64;
-  float radius = mix(0.37, 0.56, moonPhase);
-  vec2 disc = warped * vec2(1.0, 1.10 + windStrength * 0.11) / radius;
+  vec2 disc = warped * vec2(1.0, 1.10 + windStrength * 0.11) / 0.55;
   float distance = length(disc);
-  float edge = clamp(fwidth(distance), 0.012, 0.14);
+  float edge = clamp(fwidth(distance) * 0.68, 0.012, 0.11);
 
   vec2 limb = normalize(moonLimb + vec2(0.00001, 0.0));
-  float alongLimb = dot(disc, limb);
-  float acrossLimb = dot(disc, vec2(-limb.y, limb.x));
-  // The terminator is the projection of the illuminated hemisphere onto the disc.
-  float terminator = (1.0 - 2.0 * moonPhase) * sqrt(max(0.0, 1.0 - acrossLimb * acrossLimb));
-  float phaseMask = smoothstep(-edge, edge, alongLimb - terminator);
-  float core = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, distance)) * phaseMask;
+  float cut = 1.0 - 2.0 * moonPhase;
+  // The shadow circle passes through both poles and the terminator on the bright-limb axis.
+  // This form also gives a straight edge at quarter phase, where the circle radius tends to infinity.
+  float shadowEdge = (1.0 - cut * cut) * dot(disc, limb) + cut * (dot(disc, disc) - 1.0);
+  float feather = clamp(fwidth(shadowEdge) * 0.70, 0.008, 0.16);
+  float phaseMask = smoothstep(-feather, feather, shadowEdge);
+  phaseMask = mix(phaseMask, 1.0, smoothstep(0.96, 0.99, moonPhase));
+  float core = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, distance)) * phaseMask
+    * smoothstep(0.022, 0.085, moonPhase);
   float illuminatedTerrain = smoothstep(0.29, 0.73, patches(disc * 3.8 + 12.0));
 
   vec2 direction = normalize(moonDirection.xz + vec2(0.00001, -0.00001));
@@ -414,8 +404,8 @@ vec4 reflectedMoon(vec2 position, vec2 ripples, vec2 wakeSlope) {
   vec3 discColor = mix(gold, ivory, illuminatedTerrain);
   float horizon = 1.0 - smoothstep(0.08, 0.44, moonDirection.y);
   discColor *= mix(vec3(1.0), vec3(1.0, 0.91, 0.75), horizon * 0.48);
-  vec3 light = discColor * core * 1.37 + ivory * shimmer * 0.10 + gold * halo * 0.031;
-  return vec4(light, core * 0.82) * (1.0 - smoothstep(2.65, 3.45, reach));
+  vec3 light = discColor * core * moonVisibility * 1.37 + (ivory * shimmer * 0.10 + gold * halo * 0.031) * moonPower;
+  return vec4(light, core * moonVisibility * 0.82) * (1.0 - smoothstep(2.65, 3.45, reach));
 }
 
 vec3 reflectedStars(vec2 position, vec2 ripples, vec2 wakeSlope) {
@@ -452,23 +442,15 @@ void main() {
   vec2 slope = surface.gb / (1.0 + length(surface.gb) * 0.7);
   p += slope * 0.48 + swell * 2.2;
   float waterColumn = max(0.0, -bottom);
-  float depth = smoothstep(0.18, 2.54, waterColumn);
-  float dapple = noise(p * 0.23 + vec2(time * 0.018, -time * 0.026));
-  float shelf = smoothstep(0.09, 1.13, waterColumn);
-  vec3 shallows = mix(vec3(0.16, 0.46, 0.42), vec3(0.032, 0.23, 0.31), shelf);
-  vec3 basin = mix(vec3(0.017, 0.079, 0.155), vec3(0.030, 0.16, 0.23), dapple);
-  vec3 color = mix(shallows, basin, depth);
-  float shelfLight = smoothstep(0.32, 0.72, patches(p * vec2(0.62, 0.82)));
-  float shelfBand = smoothstep(0.21, 0.63, waterColumn) * (1.0 - smoothstep(0.82, 1.76, waterColumn));
-  color += vec3(0.019, 0.073, 0.088) * shelfBand * shelfLight * (1.0 - cloudCover * 0.6);
-  color *= 0.89 + 0.19 * dapple;
+  float dapple = waterDapple(p, time);
+  vec3 color = waterBodyColor(p, waterColumn, dapple);
   vec2 across = vec2(windDirection.y, -windDirection.x);
   vec2 reflectionCoord = vec2(dot(p, across) * 0.39, (dot(p, windDirection) - windTravel) * 0.72);
   float gloss = smoothstep(0.35, 0.88, noise(reflectionCoord + swell * 3.8));
   float shoreOffset = (shore - 0.074) / 0.096;
   float shoreLight = exp(-shoreOffset * shoreOffset);
   shoreLight *= mix(0.49, 0.91, noise(p * 1.08 + time * 0.05));
-  color *= mix(vec3(1.0), vec3(0.73, 0.88, 0.94), cloudCover * 0.69);
+  color *= waterCoverTint();
   float shadePulse = (noise(reflectionCoord * vec2(0.82, 1.24) + vec2(12.4, 0.0)) - 0.5);
   color *= 1.0 + shadePulse * windLevel * windStrength * 0.10;
   float shine = shoreLight * 0.31 + gloss * windStrength * (0.064 + windLevel * 0.040);
@@ -477,11 +459,7 @@ void main() {
     float drift = riverReflection(currentLane, p.y, time) * smoothstep(0.17, 0.94, shore);
     color += vec3(0.031, 0.069, 0.082) * skyReflection * drift * (1.0 - cloudCover * 0.40);
   #endif
-  vec2 towardsSun = normalize(sunDirection.xz + vec2(0.001));
-  float crossSun = dot(p, vec2(-towardsSun.y, towardsSun.x));
-  float alongSun = dot(p, towardsSun);
-  float ribbonGlow = exp(-crossSun * crossSun * 0.087) * smoothstep(-3.4, 7.8, alongSun);
-  color += skyReflection * skyGlint * ribbonGlow * (0.53 + 0.47 * dapple);
+  color += waterSkyGlow(p, dapple);
   vec2 reflection = normalize(vec2(-0.52, -0.85) + sunDirection.xz * 0.36);
   float facing = dot(slope, reflection) * 1.65;
   float bright = smoothstep(0.009, 0.18, facing + surface.r * 0.055);
@@ -503,8 +481,8 @@ void main() {
   if (stars > 0.01) {
     float openWater = stars * smoothstep(0.19, 0.94, shore);
     surfaceColor += reflectedStars(point, swell, slope) * openWater * (1.0 - moonPower * 0.15);
-    if (moonPower * openWater > 0.003) {
-      vec4 moon = reflectedMoon(point, swell, slope) * (moonPower * openWater);
+    if (moonVisibility * openWater > 0.003 && moonPhase > 0.022) {
+      vec4 moon = reflectedMoon(point, swell, slope) * openWater;
       surfaceColor = surfaceColor * (1.0 - moon.a) + moon.rgb;
     }
   }
@@ -528,15 +506,15 @@ varying vec3 tint;
 #if WIND == 1
   varying vec3 crownPoint;
 #endif
+#if WIND
+  ${windBend}
+#endif
 void main() {
   #if WIND == 1
     crownPoint = position;
   #endif
   vec3 n = normal;
   vec4 objectPosition = vec4(position, 1.);
-  #if WIND == 2
-    objectPosition.z -= rainFlex * 0.19 * uv.y * uv.y;
-  #endif
   tint = vec3(1.);
   leafUv = uv;
   vec3 root = modelMatrix[3].xyz;
@@ -557,19 +535,20 @@ void main() {
     float pressure = windStrength * (0.85 + (0.19 + windLevel * 0.20) * sin(phase)
       + windLevel * 0.12 * sin(phase * 1.63 + 1.7));
     #if WIND == 1
-      float flex = smoothstep(-1.02, 0.78, position.y);
-      world.xz += windDirection * pressure * (0.12 + flex * (0.36 + windLevel * 0.07));
+      float tilt = min(0.15, pressure * 0.07);
+      root.y -= 1.4;
     #elif WIND == 2
-      float flex = leafUv.y * leafUv.y;
-      float curl = (leafUv.x - 0.5) * sin(phase * 2.9 + leafUv.y * 2.6);
-      world.xz += windDirection * pressure * 0.72 * flex;
-      world.y -= (pressure * (0.18 + curl * (0.26 + windLevel * 0.16)) + rainFlex * 0.32) * flex;
+      float tilt = leafTilt(pressure);
     #elif WIND == 3
-      float flex = position.z * position.z;
-      world.xz += windDirection * pressure * 0.40 * flex;
+      float tilt = min(0.56, pressure * 0.30);
     #else
-      float flex = smoothstep(-0.76, 0.94, position.y);
-      world.xz += windDirection * pressure * 0.18 * flex;
+      float tilt = min(0.13, pressure * 0.06);
+      root = (modelMatrix * instanceMatrix * vec4(0.0, -0.76, 0.0, 1.0)).xyz;
+    #endif
+    world = root + tiltWithWind(world - root, tilt);
+    worldNormal = tiltWithWind(worldNormal, tilt);
+    #if WIND == 2
+      world.y -= rainFlex * ${LEAF_RAIN_DIP} * leafUv.y * leafUv.y;
     #endif
   #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);

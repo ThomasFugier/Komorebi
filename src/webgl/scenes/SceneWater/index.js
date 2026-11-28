@@ -1,5 +1,5 @@
 import {
-  Color, Group, OrthographicCamera, Plane, Raycaster, Scene, Vector2, Vector3
+  Color, Group, OrthographicCamera, Plane, Ray, Scene, Vector2, Vector3
 } from 'three';
 import { BIOMES, makeWatershed, seedPads } from './watershed';
 import { makeTerrain } from './terrain';
@@ -35,6 +35,7 @@ export default class SceneWater extends Scene {
     this.camera.position.set(0, 31, 11.8);
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
+    this.view = this.camera;
 
     this.clock = { value: 0 };
     this.previewMinutes = weatherOptions.previewMinutes ?? null;
@@ -43,7 +44,8 @@ export default class SceneWater extends Scene {
     this.weather = makeWeather(seed, weatherOptions, now);
     this.lighting = makeLighting(weatherOptions.light, this.$postfx);
     this.tiltShiftTexel = installTiltShift(this.$postfx);
-    this.sunShadows = makeSunShadows(this, this.$postfx, this.clock, this.lighting.uniforms, () => this.pointer?.active);
+    this.sunShadows = makeSunShadows(this, this.$postfx, this.clock, this.lighting.uniforms,
+      this.weather.uniforms.cloudCover, () => this.pointer?.active);
     this.atmosphere = { ...this.weather.uniforms, ...this.lighting.uniforms, ...this.sunShadows.uniforms };
     this.resizeSunRays = installSunRays(this.$postfx, this.clock, this.atmosphere, this.camera);
     this.lighting.update(0, this.weather.uniforms.cloudCover.value, now, true, this.previewMinutes, this.previewDay);
@@ -52,7 +54,7 @@ export default class SceneWater extends Scene {
     this.accumulator = 0;
     this.simTime = 0;
     this.pointer = { active: false, id: null, x: 0, z: 0, grabbed: null, released: null, overload: 0 };
-    this.raycaster = new Raycaster();
+    this.pointerRay = new Ray();
     this.ndc = new Vector2();
     this.hit = new Vector3();
     this.waterPlane = new Plane(new Vector3(0, 1, 0), -0.062);
@@ -121,7 +123,7 @@ export default class SceneWater extends Scene {
     this.padFeedback = makePadFeedback(this.pads, this.watershed);
     this.wake = makeWake(this.watershed, this.width, this.height);
     this.splash = makeSplash(this.watershed);
-    this.fish = makeFish(this.watershed, this.width, this.height);
+    this.fish = makeFish(this.watershed, this.width, this.height, this.clock, this.atmosphere);
     this.windLines = makeWindLines(this.weather, this.seed, this.width, this.height);
     this.airMotes = makeAirMotes(this.seed, this.width, this.height, this.atmosphere);
     this.fireflies = makeFireflies(this.watershed, this.width, this.height,
@@ -164,8 +166,14 @@ export default class SceneWater extends Scene {
     const rect = this.$canvas.getBoundingClientRect();
     this.ndc.set((event.clientX - rect.left) / rect.width * 2 - 1,
       1 - (event.clientY - rect.top) / rect.height * 2);
-    this.raycaster.setFromCamera(this.ndc, this.camera);
-    this.raycaster.ray.intersectPlane(this.waterPlane, this.hit);
+    this.unprojectPointer();
+  }
+
+  unprojectPointer() {
+    const ray = this.pointerRay;
+    ray.origin.set(this.ndc.x, this.ndc.y, -1).unproject(this.view);
+    ray.direction.set(this.ndc.x, this.ndc.y, 1).unproject(this.view).sub(ray.origin).normalize();
+    if (!ray.intersectPlane(this.waterPlane, this.hit)) return;
     this.pointer.x = this.hit.x;
     this.pointer.z = this.hit.z;
   }
@@ -251,8 +259,10 @@ export default class SceneWater extends Scene {
     window.addEventListener('blur', () => this.resetPointer());
   }
 
-  onUpdate({ deltaTime }) {
+  onUpdate({ deltaTime, view = this.camera }) {
     if (!this.world) return;
+    this.view = view;
+    if (this.pointer.active) this.unprojectPointer();
     const dt = Math.min(deltaTime, 0.05);
     this.clock.value += dt;
     const now = Date.now();
@@ -285,7 +295,7 @@ export default class SceneWater extends Scene {
     const pad = this.pointer.grabbed;
     this.sceneAudio.update(dt, rainAmount.value, windStrength.value, pad?.tension ?? 0,
       pad ? pad.x * 2 / this.width : 0);
-    this.leafRain.update(dt, this.clock.value, this.weather.rain, this.groundAt, this.rain.splash);
+    this.leafRain.update(dt, this.clock.value, this.weather.rain, this.groundAt, this.rain.splash, view);
     this.rain.update(dt, this.leafRain.intercept);
     this.leaves.update(this.clock.value, this.weather.wind);
     this.padFeedback.update(this.pointer.grabbed, dt);

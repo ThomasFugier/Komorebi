@@ -125,11 +125,11 @@ renderer.setAnimationLoop(now => {
   const deltaTime = lastFrame === undefined ? 0 : (now - lastFrame) * 0.001;
   lastFrame = now;
   if (arrival.interactive) adaptResolution(deltaTime);
-  scene.onUpdate({ deltaTime });
-  const view = arrival.viewAt(now);
+  const view = arrival.viewAt(now, deltaTime);
+  scene.onUpdate({ deltaTime, view });
   if (view !== scene.camera || view !== previousView) scene.resizeSunRays(view);
   previousView = view;
   postfx.render(scene, view);
   drawMenuCloud(now);
-  arrival.afterRender();
+  arrival.afterRender(now);
 });

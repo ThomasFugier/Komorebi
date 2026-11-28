@@ -8,41 +8,7 @@
   <script src="./dist/komorebi.js" defer></script>
 </head>
 <body>
-<svg id="cloud-transition" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-  <defs>
-    <linearGradient id="arrival-left-color" x1="0" y1="0" x2=".92" y2=".78">
-      <stop stop-color="#fbf9fc"/><stop offset=".57" stop-color="#e4e6f3"/><stop offset="1" stop-color="#a8b4d2"/>
-    </linearGradient>
-    <linearGradient id="arrival-right-color" x1=".34" y1=".04" x2=".75" y2="1">
-      <stop stop-color="#b4bfd9"/><stop offset=".43" stop-color="#e8eafa"/><stop offset="1" stop-color="#faf5f5"/>
-    </linearGradient>
-    <radialGradient id="arrival-puff">
-      <stop stop-color="#fffdfc" stop-opacity=".92"/><stop offset=".54" stop-color="#faf7fe" stop-opacity=".59"/><stop offset="1" stop-color="#f8f5ff" stop-opacity="0"/>
-    </radialGradient>
-    <path id="arrival-left" d="M-90-80H542C642-64 675 8 657 77c-11 48-65 65-67 108-2 43 84 53 83 126-1 72-62 92-62 135 0 48 81 55 75 128-5 70-70 88-79 140-9 55 70 81 51 151-12 47-63 67-58 109 4 38 37 76 22 114H-90Z"/>
-    <path id="arrival-right" d="M1090-90H424C344-60 325 18 348 83c16 46 52 63 42 105-12 50-77 48-65 124 10 65 60 78 59 127-1 51-74 70-70 141 3 67 67 84 72 138 5 60-62 82-49 146 10 47 54 70 49 114-5 47-28 81-12 114h716Z"/>
-    <clipPath id="arrival-left-clip"><use href="#arrival-left"/></clipPath>
-    <clipPath id="arrival-right-clip"><use href="#arrival-right"/></clipPath>
-  </defs>
-  <g class="arrival-bank arrival-bank-left">
-    <use href="#arrival-left" fill="url(#arrival-left-color)"/>
-    <g clip-path="url(#arrival-left-clip)">
-      <g class="arrival-puffs" fill="url(#arrival-puff)">
-        <ellipse cx="157" cy="99" rx="508" ry="323"/><ellipse cx="284" cy="410" rx="412" ry="295"/>
-        <ellipse cx="55" cy="710" rx="470" ry="269"/><ellipse cx="267" cy="970" rx="494" ry="276"/>
-      </g>
-    </g>
-  </g>
-  <g class="arrival-bank arrival-bank-right">
-    <use href="#arrival-right" fill="url(#arrival-right-color)"/>
-    <g clip-path="url(#arrival-right-clip)">
-      <g class="arrival-puffs" fill="url(#arrival-puff)">
-        <ellipse cx="923" cy="126" rx="478" ry="295"/><ellipse cx="734" cy="435" rx="429" ry="275"/>
-        <ellipse cx="992" cy="677" rx="466" ry="287"/><ellipse cx="708" cy="944" rx="450" ry="242"/>
-      </g>
-    </g>
-  </g>
-</svg>
+<div id="cloud-transition" aria-hidden="true"></div>
 <svg class="ui-art" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
   <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M19.5 8a8.5 8.5 0 1 0 1 6.5M19.5 3.8V8h-4.2"/></symbol>
   <symbol id="icon-back" viewBox="0 0 24 24"><path d="m14.5 5.8-6.2 6.2 6.2 6.2"/></symbol>

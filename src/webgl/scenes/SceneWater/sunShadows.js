@@ -35,7 +35,7 @@ export function castSunShadow(mesh) {
   return mesh;
 }
 
-export function makeSunShadows(scene, postfx, clock, lighting, isInteracting) {
+export function makeSunShadows(scene, postfx, clock, lighting, cloudCover, isInteracting) {
   const depth = new DepthTexture(SIZE, SIZE, UnsignedIntType);
   depth.minFilter = depth.magFilter = LinearFilter;
   depth.compareFunction = LessEqualCompare;
@@ -53,17 +53,21 @@ export function makeSunShadows(scene, postfx, clock, lighting, isInteracting) {
   };
   const renderer = postfx.renderer;
   const previousRender = postfx.render;
-  let ready = false, drawnAt = -Infinity;
+  let ready = false, drawnAt = -Infinity, lastSource;
 
   const render = (view, viewCamera) => {
     // WebGL validates the shadow sampler even when night lighting skips its lookup.
     if (view === scene && ready) renderer.initRenderTarget(target);
-    const power = lighting.sunPower.value;
-    const refreshRate = 4 + power * 8 + (isInteracting() ? 7 : 0);
-    if (view === scene && ready && power >= 0.035 && clock.value - drawnAt >= 1 / refreshRate) {
+    const fromSun = lighting.sunPower.value >= 0.035;
+    const source = fromSun ? lighting.sunDirection : lighting.moonDirection;
+    const power = fromSun ? lighting.sunPower.value
+      : (cloudCover.value < 0.42 ? lighting.moonPower.value * lighting.starlight.value : 0);
+    const refreshRate = 4 + power * 8 + (fromSun && isInteracting() ? 7 : 0);
+    if (view === scene && ready && power >= 0.035
+      && (source !== lastSource || clock.value - drawnAt >= 1 / refreshRate)) {
       const previousMaterial = scene.overrideMaterial;
       const previousTarget = renderer.getRenderTarget();
-      direction.copy(lighting.sunDirection.value).normalize();
+      direction.copy(source.value).normalize();
       camera.position.copy(direction).multiplyScalar(49);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld();
@@ -73,6 +77,7 @@ export function makeSunShadows(scene, postfx, clock, lighting, isInteracting) {
         renderer.setRenderTarget(target);
         renderer.render(scene, camera);
         drawnAt = clock.value;
+        lastSource = source;
       } finally {
         scene.overrideMaterial = previousMaterial;
         renderer.setRenderTarget(previousTarget);

@@ -1,7 +1,7 @@
 import { Group, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { randomStream } from './watershed';
 import { sceneLight } from './lighting';
-import { cloudContour, cloudWave } from './cloudShape';
+import { cloudContour, cloudPearl, cloudWave } from './cloudShape';
 
 const SIDES = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const MAX_LOBES = 28;
@@ -56,6 +56,7 @@ const fragmentShader = /* glsl */`
   varying vec2 point;
 
   ${cloudContour}
+  ${cloudPearl}
 
   float cloud(vec2 p) {
     float d = 3.0;
@@ -79,10 +80,7 @@ const fragmentShader = /* glsl */`
     float thickness = smoothstep(0.0, 0.47, -distanceToEdge);
     float crown = 1.0 - smoothstep(-0.32, 0.18, cloud(p + vec2(0.14, -0.18)));
     float height = smoothstep(-0.72, 0.69, dot(point, vec2(-0.53, 0.85)));
-    vec3 shade = mix(vec3(0.43, 0.51, 0.72), vec3(0.64, 0.64, 0.83), height);
-    vec3 light = mix(vec3(0.76, 0.76, 0.88), vec3(0.99, 0.93, 0.91), height);
-    float volume = 0.22 + 0.42 * thickness + 0.24 * crown + 0.12 * height;
-    vec3 pearl = mix(shade, light, volume);
+    vec3 pearl = pearlCloud(thickness, crown, height);
     pearl *= mix(vec3(1.0), vec3(0.72, 0.79, 0.91), cloudCover);
     gl_FragColor = vec4(litScene(pearl), opacity);
     #include <colorspace_fragment>
@@ -129,7 +127,7 @@ export function makeClouds(seed, camera, width, height, clock, weather) {
     transparent: true, depthWrite: false, depthTest: false
   }));
   mesh.name = 'cloud-bank';
-  mesh.position.copy(camera.localToWorld(position.set(0, 0, -9)));
+  mesh.position.copy(camera.localToWorld(position.set(0, 0, -4.5)));
   mesh.quaternion.copy(camera.quaternion);
   mesh.scale.set(width * 0.5, height * 0.5, 1);
   mesh.renderOrder = 10;

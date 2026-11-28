@@ -98,6 +98,7 @@ export function makeLighting(initial, postfx) {
     moonLimb: { value: new Vector2(1, 0) },
     moonPhase: { value: 0 },
     moonPower: { value: 0 },
+    moonVisibility: { value: 0 },
   };
   const lighting = {
     uniforms, update,
@@ -143,8 +144,9 @@ export function makeLighting(initial, postfx) {
     const shadowLight = sunStrength * (1 - cover * 0.77);
     uniforms.sunPower.value += (shadowLight - uniforms.sunPower.value) * weight;
     uniforms.starlight.value += (stars - uniforms.starlight.value) * weight;
-    const moonWeight = uniforms.moonPower.value < 0.001 ? 1 : weight;
-    if (lunar && moonPower > 0) {
+    const visibility = lunar?.visibility ?? 0;
+    const moonWeight = uniforms.moonVisibility.value < 0.001 ? 1 : weight;
+    if (lunar && visibility > 0) {
       easeVector(uniforms.moonDirection.value, ...lunar.direction, moonWeight);
       const limb = uniforms.moonLimb.value;
       limb.x += (lunar.limb[0] - limb.x) * moonWeight;
@@ -152,6 +154,7 @@ export function makeLighting(initial, postfx) {
       uniforms.moonPhase.value += (lunar.fraction - uniforms.moonPhase.value) * moonWeight;
     }
     uniforms.moonPower.value += (moonPower - uniforms.moonPower.value) * weight;
+    uniforms.moonVisibility.value += (visibility - uniforms.moonVisibility.value) * weight;
     uniforms.skyGlint.value += (p.glint * (1 - cover * 0.78) - uniforms.skyGlint.value) * weight;
     grade.uExposure.value += (p.exposure * (1 - cover * 0.19) + moonlight * 0.032 - grade.uExposure.value) * weight;
     grade.uSaturation.value += (p.saturation - cover * 0.14 - grade.uSaturation.value) * weight;

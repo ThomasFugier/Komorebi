@@ -3,6 +3,9 @@ import {
   NoBlending, Object3D, ShaderMaterial, Shape, ShapeGeometry
 } from 'three';
 import { randomStream } from './watershed';
+import { sceneLight } from './lighting';
+import { shadowLight } from './sunShadows';
+import { noise, waterPalette } from './waterPalette';
 
 const SIGHT = 3.45;
 const SEPARATION = 0.39;
@@ -17,25 +20,33 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const vertexShader = /* glsl */`
   attribute float swim;
   attribute float stroke;
-  varying float vSwim;
+  attribute float waterDepth;
+  varying float vWaterDepth;
   varying vec2 world;
   void main() {
     vec3 p = position;
     p.x += sin(swim + p.z * 4.1) * stroke * smoothstep(0.0, 0.76, -p.z);
     vec4 positionInSchool = instanceMatrix * vec4(p, 1.0);
-    vSwim = swim;
+    vWaterDepth = waterDepth;
     world = (modelMatrix * positionInSchool).xz;
     gl_Position = projectionMatrix * modelViewMatrix * positionInSchool;
   }
 `;
 
 const fragmentShader = /* glsl */`
-  varying float vSwim;
+  uniform float time;
+  varying float vWaterDepth;
   varying vec2 world;
+  ${sceneLight}
+  ${shadowLight}
+  ${noise}
+  ${waterPalette}
   void main() {
-    float shimmer = 0.5 + 0.5 * sin(dot(world, vec2(2.7, 3.4)) + vSwim * 0.18);
-    vec3 blue = mix(vec3(0.005, 0.022, 0.048), vec3(0.009, 0.039, 0.070), shimmer);
-    gl_FragColor = vec4(blue, 1.0);
+    float dapple = waterDapple(world, time);
+    vec3 water = waterBodyColor(world, vWaterDepth, dapple) * waterCoverTint() + waterSkyGlow(world, dapple);
+    float shade = sunVisibility(vec3(world.x, 0.0, world.y), vec3(0.0, 1.0, 0.0));
+    vec3 silhouette = litScene(water * mix(1.0, shade, 0.81)) * vec3(0.57, 0.63, 0.69);
+    gl_FragColor = vec4(silhouette, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -93,7 +104,7 @@ function keepClear(fish, pointer, distance) {
   }
 }
 
-export function makeFish(watershed, width, height) {
+export function makeFish(watershed, width, height, clock, atmosphere) {
   const random = randomStream(watershed.seed ^ 276418);
   const count = Math.min(50, 5 + Math.round(Math.max(0, wetArea(watershed, width, height) - 78) * (0.101 + random() * 0.044)));
   const school = new Group();
@@ -103,9 +114,11 @@ export function makeFish(watershed, width, height) {
   const stroke = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
   geometry.setAttribute('swim', swim);
   geometry.setAttribute('stroke', stroke);
+  const waterDepth = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
+  geometry.setAttribute('waterDepth', waterDepth);
   const silhouettes = new InstancedMesh(geometry, new ShaderMaterial({
     transparent: true, blending: NoBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true,
-    vertexShader, fragmentShader
+    uniforms: { ...atmosphere, time: clock }, vertexShader, fragmentShader
   }), count);
   silhouettes.instanceMatrix.setUsage(DynamicDrawUsage);
   silhouettes.renderOrder = 2.5;
@@ -316,12 +329,14 @@ export function makeFish(watershed, width, height) {
       stamp.scale.setScalar(f.size);
       stamp.updateMatrix();
       silhouettes.setMatrixAt(i, stamp.matrix);
+      waterDepth.setX(i, Math.max(0, -watershed.bed(f.x, f.z)));
       swim.setX(i, swim.getX(i) + dt * (5.3 + speed * 4.0 + f.alarm * 3.5));
       stroke.setX(i, 0.075 + 0.09 * f.alarm);
     }
     silhouettes.instanceMatrix.needsUpdate = true;
     swim.needsUpdate = true;
     stroke.needsUpdate = true;
+    waterDepth.needsUpdate = true;
   }
 
   return { school, update };

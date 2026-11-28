@@ -13,10 +13,12 @@ export function moonLightAt(instant, latitude, longitude) {
   const { fraction, angle } = getMoonIllumination(date);
   const horizontal = Math.cos(altitude * RAD);
   const limbAngle = (angle - parallacticAngle) * RAD;
+  const visibility = smooth(0, 7, altitude) * (0.23 + 0.77 * smooth(2, 51, altitude));
   return {
     direction: [Math.sin(azimuth * RAD) * horizontal, Math.sin(altitude * RAD), -Math.cos(azimuth * RAD) * horizontal],
     limb: [-Math.sin(limbAngle), -Math.cos(limbAngle)],
     fraction,
-    power: smooth(0, 7, altitude) * (0.23 + 0.77 * smooth(2, 51, altitude)) * fraction ** 1.22,
+    visibility,
+    power: visibility * fraction ** 1.22,
   };
 }

@@ -260,35 +260,17 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 5;
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 24% 19%, #f9eeee 0%, transparent 68%),
+    radial-gradient(ellipse at 88% 31%, #e6def1 0%, transparent 64%),
+    linear-gradient(155deg, #eae6f4, #b0bedb);
 }
 
+#cloud-transition[data-rendered] { background: transparent; }
 #cloud-transition[hidden] { display: none; }
 
-.arrival-bank {
-  transform-box: view-box;
-  transform-origin: center;
-  transition: transform 650ms cubic-bezier(.42, 0, .26, 1);
-}
+#cloud-transition:not([hidden]) ~ :is(.scene-hud, .scene-controls) { opacity: 0; }
 
-#cloud-transition[data-stage="leaving"] .arrival-bank-left { transform: translateX(-76%); }
-#cloud-transition[data-stage="leaving"] .arrival-bank-right { transform: translateX(76%); }
-#cloud-transition[data-stage="returning"] .arrival-bank {
-  transition: transform 490ms cubic-bezier(.39, .02, .29, 1);
-}
-
-.arrival-puffs { animation: arrival-breath 5s ease-in-out infinite alternate; }
-.arrival-bank-right .arrival-puffs { animation-delay: -2s; }
-
-@keyframes arrival-breath {
-  from { transform: translate(-12px, -10px); }
-  to { transform: translate(16px, 11px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .arrival-bank, #cloud-transition[data-stage="returning"] .arrival-bank { transition: none; }
-  .arrival-puffs { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene-hud, .scene-controls { transition: opacity 240ms ease; }
 }
