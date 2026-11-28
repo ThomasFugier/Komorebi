@@ -1,4 +1,4 @@
-import { Matrix4 } from 'three';
+import { Matrix3, Matrix4 } from 'three';
 
 const sunlight = /* glsl */`
 uniform float uRayCloudCover;
@@ -7,6 +7,7 @@ uniform float uRayMoonPower, uRayStarlight;
 uniform float uRayTime;
 uniform vec3 uRaySunDirection, uRayMoonDirection;
 uniform mat4 uRayViewToWorld;
+uniform mat3 uRayWorldToView;
 uniform mat4 uRaySunProjection;
 uniform highp sampler2DShadow uRaySunDepth;
 
@@ -59,38 +60,58 @@ vec3 canopyRays(vec2 uv) {
     : smoothstep(0.66, 0.83, uExposure) * smoothstep(0.13, 0.67, uRaySunPower) * clear;
   if (strength < 0.001) return vec3(0.0);
 
-  vec3 direction = moon ? uRayMoonDirection : uRaySunDirection;
-  float sourceX = clamp(0.47 + direction.x * 0.45, 0.12, 0.84);
-  float down = 1.14 - uv.y;
-  // Like the rain projection, the pattern expands away from the optical center.
-  float height = clamp((uv.y - 0.29) / 0.85, 0.0, 1.0);
-  float perspective = mix(0.16, 0.64, height);
-  float source = (sourceX - 0.5) / 0.64;
-  float sway = sin(uRayTime * 0.24) * 0.012;
-  float fan = (uv.x - 0.5) / perspective - source - sway;
-  float distanceFade = 1.0 - smoothstep(0.31, 0.91, down);
-  float spread = rayGlow(fan + 0.022, 0.39) * distanceFade;
-  if (spread < 0.004) return vec3(0.0);
+  vec2 screen = uv * 2.0 - 1.0;
+  float reach = max(abs(screen.x), abs(screen.y));
+  if (reach < 0.18) return vec3(0.0);
+  vec2 size = vec2(textureSize(tMap, 0));
+  vec2 radial = screen * size / min(size.x, size.y);
+  vec2 outward = normalize(radial);
 
-  vec2 air = vec2(fan * 6.2, down * 4.8);
-  float airDensity = rayNoise(air + vec2(uRayTime * 0.068, -uRayTime * 0.093));
-  float shaft = fan + (airDensity - 0.5) * 0.045;
-  float edge = smoothstep(0.13, 0.75, down);
-  float shafts = rayGlow(shaft + 0.205, mix(0.037, 0.043, edge)) * 0.38
-    + rayGlow(shaft + 0.085, mix(0.067, 0.080, edge)) * 0.68
-    + rayGlow(shaft - 0.012, mix(0.022, 0.034, edge)) * 0.38
-    + rayGlow(shaft - 0.126, mix(0.037, 0.048, edge)) * 0.55;
-  float transmission = canopyTransmission(uv, 0.44 + 0.12 * airDensity);
-  float haze = spread * (0.026 + 0.019 * airDensity);
-  float beams = shafts * distanceFade * (0.095 + airDensity * 0.037);
-  vec3 tint = moon ? vec3(1.0, 0.87, 0.64) : vec3(1.0, 0.88, 0.73);
-  vec3 shaftsColor = tint * (haze + beams * mix(moon ? 0.52 : 0.30, 1.0, transmission));
+  // Each patch of light recedes toward the center, just like an individual drop.
+  const float SECTORS = 7.0;
+  const float TAU = 6.283185;
+  float sector = (atan(outward.y, outward.x) - 0.19) * (SECTORS / TAU) + 0.5;
+  float slot = mod(floor(sector), SECTORS);
+  vec2 lane = vec2(slot, 9.1);
+  float offset = (rayHash(lane) - 0.5) * 0.43;
+  float sway = sin(uRayTime * 0.23 + slot * 1.71) * 0.020;
+  float local = fract(sector) - 0.5;
+  float angle = (local - offset - sway) * (TAU / SECTORS);
+  float sectorFade = 1.0 - smoothstep(0.32, 0.50, abs(local));
+
+  float lengthVariation = rayHash(lane + 4.3);
+  float end = mix(0.16, 0.48, lengthVariation);
+  float pool = smoothstep(end, end + 0.48, reach) * sectorFade;
+  float width = mix(0.068, 0.13, rayHash(lane + 11.8));
+  float spread = rayGlow(angle, width * 1.2) * pool;
+  if (spread < 0.002) return vec3(0.0);
+
+  vec3 direction = moon ? uRayMoonDirection : uRaySunDirection;
+  vec2 bearing = (uRayWorldToView * vec3(direction.x, 0.0, direction.z)).xy;
+  float bias = dot(outward, bearing / max(0.001, length(bearing)));
+  float facing = smoothstep(-0.62, 0.94, bias);
+  float directionWeight = mix(0.83, mix(0.43, 1.27, facing), smoothstep(0.04, 0.60, length(bearing)));
+
+  vec2 air = vec2(angle * 9.0 + slot * 1.7, reach * 4.2);
+  float density = rayNoise(air + vec2(uRayTime * 0.052, -uRayTime * 0.072));
+  float shaft = angle + (density - 0.5) * 0.012;
+  float lead = rayGlow(shaft + width * 0.25, width * 0.34)
+    * smoothstep(end + 0.08, end + 0.51, reach);
+  float satellite = rayGlow(shaft - width * 0.45, width * 0.26)
+    * smoothstep(end + 0.20, end + 0.51, reach);
+  float side = rayGlow(shaft + width * 0.62, width * 0.16)
+    * smoothstep(end + 0.23, end + 0.52, reach);
+  float transmission = canopyTransmission(uv, 0.44 + 0.12 * density);
+  float haze = spread * mix(0.009, 0.022, density);
+  float strands = lead * 0.063 + satellite * 0.040 + side * 0.021;
+  float beams = strands * sectorFade * mix(0.59, 1.0, density) * mix(0.48, 1.13, rayHash(lane + 53.0));
+  vec3 tint = moon ? vec3(1.0, 0.90, 0.70) : vec3(1.0, 0.88, 0.74);
+  vec3 shaftsColor = tint * (haze + beams * mix(moon ? 0.43 : 0.26, 1.0, transmission)) * directionWeight;
   if (moon) return shaftsColor * strength;
 
-  float radius = length(vec2((uv.x - sourceX) * 0.88, down));
-  float arc = radius - 0.36;
-  vec3 prism = vec3(rayGlow(arc - 0.020, 0.034), rayGlow(arc, 0.028), rayGlow(arc + 0.020, 0.035));
-  prism *= rayGlow(fan - 0.02, 0.29) * vec3(1.0, 0.76, 0.86) * 0.014;
+  float arc = reach - 0.74;
+  vec3 prism = vec3(rayGlow(arc - 0.019, 0.031), rayGlow(arc, 0.026), rayGlow(arc + 0.019, 0.031));
+  prism *= spread * facing * vec3(1.0, 0.76, 0.86) * 0.008;
   return (shaftsColor + prism) * strength;
 }
 `;
@@ -99,8 +120,10 @@ export function installSunRays(postfx, clock, atmosphere, camera) {
   const material = postfx.compositeMat;
   const gradeStart = 'c = uToneMapping ?';
   const viewToWorld = new Matrix4();
+  const worldToView = new Matrix3();
   function resize(view = camera) {
     viewToWorld.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
+    worldToView.setFromMatrix4(view.matrixWorldInverse);
   }
   resize();
   if (!material.fragmentShader.includes(gradeStart)) return resize;
@@ -120,5 +143,6 @@ export function installSunRays(postfx, clock, atmosphere, camera) {
   material.uniforms.uRaySunProjection = atmosphere.sunProjection;
   material.uniforms.uRaySunDepth = atmosphere.sunDepth;
   material.uniforms.uRayViewToWorld = { value: viewToWorld };
+  material.uniforms.uRayWorldToView = { value: worldToView };
   return resize;
 }

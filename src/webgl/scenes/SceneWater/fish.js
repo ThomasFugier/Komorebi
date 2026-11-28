@@ -104,27 +104,7 @@ function keepClear(fish, pointer, distance) {
   }
 }
 
-export function makeFish(watershed, width, height, clock, atmosphere) {
-  const random = randomStream(watershed.seed ^ 276418);
-  const count = Math.min(50, 5 + Math.round(Math.max(0, wetArea(watershed, width, height) - 78) * (0.101 + random() * 0.044)));
-  const school = new Group();
-  school.name = 'fish';
-  const geometry = silhouette();
-  const swim = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
-  const stroke = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
-  geometry.setAttribute('swim', swim);
-  geometry.setAttribute('stroke', stroke);
-  const waterDepth = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
-  geometry.setAttribute('waterDepth', waterDepth);
-  const silhouettes = new InstancedMesh(geometry, new ShaderMaterial({
-    transparent: true, blending: NoBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true,
-    uniforms: { ...atmosphere, time: clock }, vertexShader, fragmentShader
-  }), count);
-  silhouettes.instanceMatrix.setUsage(DynamicDrawUsage);
-  silhouettes.renderOrder = 2.5;
-  silhouettes.frustumCulled = false;
-  school.add(silhouettes);
-  const stamp = new Object3D();
+function makeSchool(watershed, width, height, count, random, routePhase, side) {
   const fish = Array.from({ length: count }, () => ({
     x: 0, z: 0, vx: 0, vz: 0, ax: 0, az: 0, heading: 0, turnRate: 0, alarm: 0, regroup: 0,
     phase: random() * Math.PI * 2, size: 0.30 + random() * 0.22
@@ -136,19 +116,21 @@ export function makeFish(watershed, width, height, clock, atmosphere) {
   const limitZ = height * 0.45;
   const notice = Math.min(8.9, 5.7 + width * 0.095);
   const compactRadius = 0.28 + Math.sqrt(count) * 0.137;
-  const routePhase = random() * Math.PI * 2;
-  let time = 0;
+  const splitX = side !== 0 && !watershed.river && width >= height;
+  const offsetX = splitX ? side * width * 0.20 : 0;
+  const offsetZ = splitX ? 0 : side * height * 0.22;
+  const patrolX = spanX * (watershed.river ? 0.25 : splitX ? 0.43 : side ? 0.64 : 1);
+  const patrolZ = spanZ * (offsetZ ? 0.44 : side ? 0.66 : 1);
   let initialized = false;
   let lastPointerX, lastPointerZ;
   let leadX = 0, leadZ = 0;
   let escapeX = 0, escapeZ = 0, escapeSide = 1, schoolAlarm = 0;
 
-  function update(dt, pointer) {
-    time += dt;
+  function update(dt, pointer, time) {
     const route = time * 0.26 + routePhase;
-    const guideZ = Math.sin(route) * spanZ;
-    const guideX = (watershed.river ? watershed.center(guideZ) : 0)
-      + Math.cos(route * (watershed.river ? 1 : 2)) * spanX * (watershed.river ? 0.25 : 1);
+    const guideZ = offsetZ + Math.sin(route) * patrolZ;
+    const guideX = (watershed.river ? watershed.center(guideZ) : offsetX)
+      + Math.cos(route * (watershed.river ? 1 : 2)) * patrolX;
     if (!initialized) {
       for (let i = 0; i < fish.length; i++) {
         const f = fish[i];
@@ -277,7 +259,7 @@ export function makeFish(watershed, width, height, clock, atmosphere) {
         + dx * centerPull + escapeX * common + avoidX;
       let az = pushZ + flockPull * (pullZ * 1.45 * (1 - urgent) + matchZ * 3.55)
         + dz * centerPull + escapeZ * common + avoidZ;
-      const routePull = 0.76 * (1 - f.alarm * 0.97);
+      const routePull = (side ? 1.05 : 0.76) * (1 - f.alarm * 0.97);
       const wander = 0.34 * (1 - f.alarm);
       ax += (guideX - f.x) * routePull + Math.cos(time * 0.91 + f.phase) * wander - f.vx * 0.85;
       az += (guideZ - f.z) * routePull + Math.sin(time * 1.03 + f.phase) * wander - f.vz * 0.85;
@@ -292,8 +274,7 @@ export function makeFish(watershed, width, height, clock, atmosphere) {
       f.az = az - Math.sign(f.z) * Math.max(0, Math.abs(f.z) - limitZ) * 7;
     }
 
-    for (let i = 0; i < fish.length; i++) {
-      const f = fish[i];
+    for (const f of fish) {
       const wantedX = f.vx + f.ax * 0.75;
       const wantedZ = f.vz + f.az * 0.75;
       const delta = Math.atan2(wantedX, wantedZ) - f.heading;
@@ -323,15 +304,60 @@ export function makeFish(watershed, width, height, clock, atmosphere) {
         f.vz -= dz * outward;
       }
       if (pointer.active) keepClear(f, pointer, watershed.distance);
-      const depth = 0.165 + 0.039 * Math.sin(time * 1.62 + f.phase);
-      stamp.position.set(f.x, -depth, f.z);
-      stamp.rotation.y = f.heading;
-      stamp.scale.setScalar(f.size);
-      stamp.updateMatrix();
-      silhouettes.setMatrixAt(i, stamp.matrix);
-      waterDepth.setX(i, Math.max(0, -watershed.bed(f.x, f.z)));
-      swim.setX(i, swim.getX(i) + dt * (5.3 + speed * 4.0 + f.alarm * 3.5));
-      stroke.setX(i, 0.075 + 0.09 * f.alarm);
+    }
+  }
+
+  return { fish, update };
+}
+
+export function makeFish(watershed, width, height, clock, atmosphere) {
+  const random = randomStream(watershed.seed ^ 276418);
+  const area = wetArea(watershed, width, height);
+  const capacity = Math.min(50, 7 + Math.round(Math.max(0, area - 48) * 0.113));
+  const minimum = Math.max(5, Math.round(capacity * 0.28));
+  const count = minimum + Math.floor(random() * (capacity - minimum + 1));
+  const twoSchools = count >= 12 && random() < 0.22 + 0.49 * smooth(110, 415, area);
+  const routePhase = random() * Math.PI * 2;
+  const firstCount = twoSchools ? Math.max(5, Math.min(count - 5, Math.round(count * (0.36 + random() * 0.28)))) : count;
+  const schools = [makeSchool(watershed, width, height, firstCount, random, routePhase, twoSchools ? -1 : 0)];
+  if (twoSchools) schools.push(makeSchool(watershed, width, height, count - firstCount, random, routePhase + Math.PI, 1));
+  const school = new Group();
+  school.name = 'fish';
+  const geometry = silhouette();
+  const swim = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
+  const stroke = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
+  geometry.setAttribute('swim', swim);
+  geometry.setAttribute('stroke', stroke);
+  const waterDepth = new InstancedBufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
+  geometry.setAttribute('waterDepth', waterDepth);
+  const silhouettes = new InstancedMesh(geometry, new ShaderMaterial({
+    transparent: true, blending: NoBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true,
+    uniforms: { ...atmosphere, time: clock }, vertexShader, fragmentShader
+  }), count);
+  silhouettes.instanceMatrix.setUsage(DynamicDrawUsage);
+  silhouettes.renderOrder = 2.5;
+  silhouettes.frustumCulled = false;
+  school.add(silhouettes);
+  const stamp = new Object3D();
+  let time = 0;
+
+  function update(dt, pointer) {
+    time += dt;
+    let i = 0;
+    for (const school of schools) {
+      school.update(dt, pointer, time);
+      for (const f of school.fish) {
+        const depth = 0.165 + 0.039 * Math.sin(time * 1.62 + f.phase);
+        stamp.position.set(f.x, -depth, f.z);
+        stamp.rotation.y = f.heading;
+        stamp.scale.setScalar(f.size);
+        stamp.updateMatrix();
+        silhouettes.setMatrixAt(i, stamp.matrix);
+        waterDepth.setX(i, Math.max(0, -watershed.bed(f.x, f.z)));
+        swim.setX(i, swim.getX(i) + dt * (5.3 + Math.hypot(f.vx, f.vz) * 4.0 + f.alarm * 3.5));
+        stroke.setX(i, 0.075 + 0.09 * f.alarm);
+        i++;
+      }
     }
     silhouettes.instanceMatrix.needsUpdate = true;
     swim.needsUpdate = true;

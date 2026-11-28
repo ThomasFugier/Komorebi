@@ -25,7 +25,7 @@ html, body {
   --hud-white: #fff;
   --hud-font: "M PLUS Rounded 1c", ui-rounded, "Arial Rounded MT Bold", "Hiragino Maru Gothic ProN", "Yu Gothic UI", system-ui, sans-serif;
   --hud-top: max(calc(env(safe-area-inset-top) + 14px), clamp(24px, 5.3svh, 70px));
-  --dock-bottom: max(10px, env(safe-area-inset-bottom));
+  --dock-bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px), 2.6svh);
 }
 
 .scene-hud {
@@ -69,16 +69,19 @@ html, body {
 .ui-art { position: absolute; pointer-events: none; }
 
 .scene-controls {
+  --dock-width: min(440px, calc(100vw - 18px));
+  --control-size: clamp(46px, 12.7vw, 54px);
+  --control-gap: clamp(4px, 2.4vw, 15px);
   position: fixed;
   z-index: 3;
   inset: auto 0 var(--dock-bottom);
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  width: min(310px, calc(100vw - 12px));
+  width: var(--dock-width);
   margin-inline: auto;
-  color: #496176;
-  height: 86px;
+  color: #3d596d;
+  height: 108px;
   pointer-events: none;
 }
 
@@ -91,23 +94,23 @@ html, body {
 #menu-cloud {
   inset: auto 0 0;
   width: 100%;
-  height: 170px;
-  filter: drop-shadow(0 4px 5px #233f5b48);
+  height: 210px;
+  filter: drop-shadow(0 7px 9px #1c35434d);
 }
 
 .scene-controls:not(.has-cloud)::before {
   content: "";
-  inset: 3px 9% 4px;
-  border-radius: 43% 38% 44% 34% / 42% 38% 42% 38%;
-  background: linear-gradient(164deg, #f8fbfa, #d3dfe9);
-  filter: blur(2px);
+  inset: 7px 5% 9px;
+  border-radius: 27% 31% 28% 30% / 47% 42% 43% 43%;
+  background: radial-gradient(ellipse at 48% 37%, #fff8ee 21%, #f1eef0 64%, #b8c9dc);
+  box-shadow: 0 6px 15px #1c35434d;
 }
 
 .cloud-dock {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 7px;
+  gap: var(--control-gap);
   height: 100%;
 }
 
@@ -115,8 +118,8 @@ html, body {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--control-size);
+  height: var(--control-size);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -124,19 +127,22 @@ html, body {
   color: inherit;
   cursor: pointer;
   pointer-events: auto;
-  transition: opacity 130ms, transform 130ms;
+  transition: color 160ms ease, background-color 160ms ease, transform 160ms ease;
 }
 
-.icon-button:hover { opacity: 0.77; }
-.icon-button:active { transform: scale(0.93); }
+@media (hover: hover) {
+  .icon-button:hover { color: #193d51; background-color: #7b9bac25; }
+}
+
+.icon-button:active { transform: scale(0.93); background-color: #7b9bac33; }
 
 
 .icon-button svg, .time-track svg {
-  width: 23px;
-  height: 23px;
+  width: clamp(24px, 6.7vw, 29px);
+  height: clamp(24px, 6.7vw, 29px);
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.55;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -144,9 +150,9 @@ html, body {
 .icon-button:is([aria-expanded="true"], [data-weather][aria-pressed="true"], [data-wind][aria-pressed="true"], :is(#realtime-toggle, #realdate-toggle)[aria-pressed="true"])::after {
   position: absolute;
   bottom: 4px;
-  left: calc(50% - 2px);
-  width: 4px;
-  height: 4px;
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
   content: "";
@@ -162,8 +168,7 @@ html, body {
 #sound-setting[aria-pressed="false"] .sound-waves { display: none; }
 
 .cloud-dock[hidden] { display: none; }
-.scene-controls[data-cloud="time"] { height: 143px; }
-.scene-controls[data-cloud="weather"] { height: 151px; }
+.scene-controls:is([data-cloud="time"], [data-cloud="weather"]) { height: 178px; }
 .settings-panel:not([hidden]), .cloud-dock:not([hidden]) { animation: settings-reveal 220ms ease-out both; }
 @keyframes settings-reveal {
   from { opacity: 0; transform: translateY(7px) scale(0.96); }
@@ -175,10 +180,10 @@ html, body {
   justify-items: center;
   align-content: center;
   height: 100%;
-  gap: 4px;
+  gap: 9px;
 }
 
-.weather-options, .wind-options { display: flex; gap: 4px; }
+.weather-options, .wind-options { display: flex; gap: clamp(3px, 1.65vw, 12px); }
 .wind-options { position: relative; }
 .wind-options::before {
   position: absolute;
@@ -192,30 +197,30 @@ html, body {
 
 #time-panel:not([hidden]) {
   display: grid;
-  grid-template-columns: 44px auto 44px;
-  grid-template-rows: 44px 44px;
+  grid-template-columns: var(--control-size) auto var(--control-size);
+  grid-template-rows: repeat(2, var(--control-size));
   justify-content: center;
   align-content: center;
   align-items: center;
   height: 100%;
-  gap: 2px 3px;
+  gap: 8px clamp(5px, 1.25vw, 11px);
 }
 
 #time-panel [data-back] { grid-row: span 2; }
-.date-track { box-sizing: border-box; padding-inline-end: 21px; }
+.date-track { box-sizing: border-box; padding-inline-end: 23px; }
 
 .time-track {
   position: relative;
   display: flex;
   align-items: center;
-  width: clamp(113px, 48vw, 168px);
-  height: 44px;
+  width: min(226px, calc(var(--dock-width) - 131px));
+  height: var(--control-size);
   gap: 7px;
   pointer-events: auto;
 }
 
-.time-track svg { width: 14px; height: 14px; flex: 0 0 auto; }
-.time-track .midday { position: absolute; top: 0; left: calc(50% - 7px); pointer-events: none; }
+.time-track svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.time-track .midday { position: absolute; top: 0; left: calc(50% - 8px); pointer-events: none; }
 .time-track input {
   appearance: none;
   flex: 1;
@@ -232,17 +237,17 @@ html, body {
 .time-track input::-moz-range-track { height: 2px; border-radius: 2px; background: #7894aa97; }
 .time-track input::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -5px;
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
   border: 1px solid #fcfdff;
   border-radius: 50%;
   background: #52728e;
   box-shadow: 0 0 0 2px #7797af56;
 }
 .time-track input::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border: 1px solid #fcfdff;
   border-radius: 50%;
   background: #52728e;
