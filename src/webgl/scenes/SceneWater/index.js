@@ -20,6 +20,7 @@ import { installSunRays } from './sunRays';
 import { makeSunShadows } from './sunShadows';
 import { makeWindLines } from './windLines';
 import { makeAirMotes } from './airMotes';
+import { makeFireflies } from './fireflies';
 import { padAt, STEP, stepPads } from './physics';
 
 export default class SceneWater extends Scene {
@@ -36,15 +37,16 @@ export default class SceneWater extends Scene {
     this.camera.updateMatrixWorld();
 
     this.clock = { value: 0 };
-    this.previewMinutes = null;
+    this.previewMinutes = weatherOptions.previewMinutes ?? null;
+    this.previewDay = weatherOptions.previewDay ?? null;
     const now = Date.now();
     this.weather = makeWeather(seed, weatherOptions, now);
     this.lighting = makeLighting(weatherOptions.light, this.$postfx);
     this.tiltShiftTexel = installTiltShift(this.$postfx);
-    this.sunShadows = makeSunShadows(this, this.$postfx, this.clock, this.lighting.uniforms);
+    this.sunShadows = makeSunShadows(this, this.$postfx, this.clock, this.lighting.uniforms, () => this.pointer?.active);
     this.atmosphere = { ...this.weather.uniforms, ...this.lighting.uniforms, ...this.sunShadows.uniforms };
     this.resizeSunRays = installSunRays(this.$postfx, this.clock, this.atmosphere, this.camera);
-    this.lighting.update(0, this.weather.uniforms.cloudCover.value, now, true);
+    this.lighting.update(0, this.weather.uniforms.cloudCover.value, now, true, this.previewMinutes, this.previewDay);
     this.sceneAudio = makeSceneAudio(seed);
     this.onPadContact = (x, speed) => this.sceneAudio.collision(x * 2 / this.width, speed);
     this.accumulator = 0;
@@ -65,7 +67,8 @@ export default class SceneWater extends Scene {
     if (width <= 0 || height <= 0) return;
     this.tiltShiftTexel.set(1 / width, 1 / height);
     const aspect = width / height;
-    const worldHeight = Math.max(19.5, 9.6 / aspect);
+    const landscape = Math.min(1, Math.max(0, (aspect - 1) / 0.95));
+    const worldHeight = Math.max(9.6 / aspect, Math.min(19.5 - 2.75 * landscape, 54 / aspect));
     const worldWidth = worldHeight * aspect;
     this.camera.left = -worldWidth / 2;
     this.camera.right = worldWidth / 2;
@@ -78,6 +81,11 @@ export default class SceneWater extends Scene {
       this.height = worldHeight;
       this.rebuild();
     }
+  }
+
+  setPreviewDay(day) {
+    this.previewDay = day;
+    this.lighting.useClock();
   }
 
   setPreviewTime(minutes) {
@@ -116,6 +124,8 @@ export default class SceneWater extends Scene {
     this.fish = makeFish(this.watershed, this.width, this.height);
     this.windLines = makeWindLines(this.weather, this.seed, this.width, this.height);
     this.airMotes = makeAirMotes(this.seed, this.width, this.height, this.atmosphere);
+    this.fireflies = makeFireflies(this.watershed, this.width, this.height,
+      this.camera.position.z / this.camera.position.y, this.atmosphere);
     this.rain = makeRain(this.watershed, this.width, this.height, this.camera.position.y, this.weather,
       this.sceneAudio.impact, this.splash.rainImpact);
     this.rain.setEnabled(this.weather.rain);
@@ -133,6 +143,7 @@ export default class SceneWater extends Scene {
       this.rain.group,
       this.windLines.mesh,
       this.airMotes.mesh,
+      this.fireflies.mesh,
       this.splash.mesh,
       makeClouds(this.seed, this.camera, this.width, this.height, this.clock, this.atmosphere),
       this.canopy.group
@@ -247,9 +258,10 @@ export default class SceneWater extends Scene {
     const now = Date.now();
     this.weather.update(dt, now);
     this.rain.setEnabled(this.weather.rain);
-    this.lighting.update(dt, this.weather.uniforms.cloudCover.value, now, false, this.previewMinutes);
+    this.lighting.update(dt, this.weather.uniforms.cloudCover.value, now, false, this.previewMinutes, this.previewDay);
     this.windLines.update(dt);
     this.airMotes.update(dt);
+    this.fireflies.update(dt, this.pointer);
     this.canopy.update(dt);
     this.accumulator += dt;
     const held = this.pointer.grabbed;

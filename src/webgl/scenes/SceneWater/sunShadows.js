@@ -35,7 +35,7 @@ export function castSunShadow(mesh) {
   return mesh;
 }
 
-export function makeSunShadows(scene, postfx, clock, lighting) {
+export function makeSunShadows(scene, postfx, clock, lighting, isInteracting) {
   const depth = new DepthTexture(SIZE, SIZE, UnsignedIntType);
   depth.minFilter = depth.magFilter = LinearFilter;
   depth.compareFunction = LessEqualCompare;
@@ -58,7 +58,9 @@ export function makeSunShadows(scene, postfx, clock, lighting) {
   const render = (view, viewCamera) => {
     // WebGL validates the shadow sampler even when night lighting skips its lookup.
     if (view === scene && ready) renderer.initRenderTarget(target);
-    if (view === scene && ready && lighting.sunPower.value >= 0.035 && clock.value - drawnAt >= 1 / 24) {
+    const power = lighting.sunPower.value;
+    const refreshRate = 4 + power * 8 + (isInteracting() ? 7 : 0);
+    if (view === scene && ready && power >= 0.035 && clock.value - drawnAt >= 1 / refreshRate) {
       const previousMaterial = scene.overrideMaterial;
       const previousTarget = renderer.getRenderTarget();
       direction.copy(lighting.sunDirection.value).normalize();
@@ -69,7 +71,6 @@ export function makeSunShadows(scene, postfx, clock, lighting) {
       try {
         scene.overrideMaterial = material;
         renderer.setRenderTarget(target);
-        renderer.clear();
         renderer.render(scene, camera);
         drawnAt = clock.value;
       } finally {

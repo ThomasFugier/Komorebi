@@ -8,130 +8,108 @@
   <script src="./dist/komorebi.js" defer></script>
 </head>
 <body>
-<svg class="ui-art" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+<svg id="cloud-transition" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
   <defs>
-    <linearGradient id="sun-sky" x2="0" y2="1"><stop stop-color="#8acfd0"/><stop offset="1" stop-color="#eff0b9"/></linearGradient>
-    <linearGradient id="mist-sky" x2="0" y2="1"><stop stop-color="#a6bacf"/><stop offset="1" stop-color="#deebdf"/></linearGradient>
-    <linearGradient id="rain-sky" x2="0" y2="1"><stop stop-color="#6a8d9f"/><stop offset="1" stop-color="#a0c7c4"/></linearGradient>
-    <linearGradient id="auto-sky" x2="1" y2="1"><stop stop-color="#9fbba7"/><stop offset="1" stop-color="#e6ecd3"/></linearGradient>
-    <linearGradient id="ribbon-sky"><stop stop-color="#465d88"/><stop offset=".23" stop-color="#bd879c"/><stop offset=".39" stop-color="#aed2ca"/><stop offset=".64" stop-color="#91c5c8"/><stop offset=".79" stop-color="#e8a189"/><stop offset="1" stop-color="#46537d"/></linearGradient>
+    <linearGradient id="arrival-left-color" x1="0" y1="0" x2=".92" y2=".78">
+      <stop stop-color="#fbf9fc"/><stop offset=".57" stop-color="#e4e6f3"/><stop offset="1" stop-color="#a8b4d2"/>
+    </linearGradient>
+    <linearGradient id="arrival-right-color" x1=".34" y1=".04" x2=".75" y2="1">
+      <stop stop-color="#b4bfd9"/><stop offset=".43" stop-color="#e8eafa"/><stop offset="1" stop-color="#faf5f5"/>
+    </linearGradient>
+    <radialGradient id="arrival-puff">
+      <stop stop-color="#fffdfc" stop-opacity=".92"/><stop offset=".54" stop-color="#faf7fe" stop-opacity=".59"/><stop offset="1" stop-color="#f8f5ff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="arrival-left" d="M-90-80H542C642-64 675 8 657 77c-11 48-65 65-67 108-2 43 84 53 83 126-1 72-62 92-62 135 0 48 81 55 75 128-5 70-70 88-79 140-9 55 70 81 51 151-12 47-63 67-58 109 4 38 37 76 22 114H-90Z"/>
+    <path id="arrival-right" d="M1090-90H424C344-60 325 18 348 83c16 46 52 63 42 105-12 50-77 48-65 124 10 65 60 78 59 127-1 51-74 70-70 141 3 67 67 84 72 138 5 60-62 82-49 146 10 47 54 70 49 114-5 47-28 81-12 114h716Z"/>
+    <clipPath id="arrival-left-clip"><use href="#arrival-left"/></clipPath>
+    <clipPath id="arrival-right-clip"><use href="#arrival-right"/></clipPath>
   </defs>
-  <symbol id="art-auto" viewBox="0 0 56 56">
-    <circle cx="28" cy="28" r="26" fill="url(#auto-sky)"/>
-    <path d="M17 29a11 11 0 0 1 18.5-8M35.5 17.5v5.9h-5.9M39 27a11 11 0 0 1-18.5 8M20.5 38.5v-5.9h5.9" fill="none" stroke="#315c54" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M28 24.3c.5 2.4 1.3 3.2 3.7 3.7-2.4.5-3.2 1.3-3.7 3.7-.5-2.4-1.3-3.2-3.7-3.7 2.4-.5 3.2-1.3 3.7-3.7Z" fill="#fff7d8"/>
-  </symbol>
-  <symbol id="art-clear" viewBox="0 0 56 56">
-    <circle cx="28" cy="28" r="26" fill="url(#sun-sky)"/>
-    <path d="M8 39q8-2 13-1t11 0l13-2M13 44q9-2 16-1t13-2" fill="none" stroke="#f9f5d1" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>
-    <circle cx="28" cy="25" r="9.4" fill="#fceab0" stroke="#fff7cf" stroke-width="1.3"/>
-    <path d="M28 10.5v2.6m0 23.8v2.6M13.5 25h2.6m23.8 0h2.6M17.7 14.7l1.9 1.9m16.8 16.8 1.9 1.9m0-20.6-1.9 1.9M19.6 33.4l-1.9 1.9" fill="none" stroke="#fff6d2" stroke-width="1.7" stroke-linecap="round"/>
-  </symbol>
-  <symbol id="art-cloudy" viewBox="0 0 56 56">
-    <circle cx="28" cy="28" r="26" fill="url(#mist-sky)"/>
-    <path d="M10 27c0-4 3.6-6.8 7.4-5.7 1-4.4 6.3-6.4 10.2-4.1 3.4 1.8 4.1 5.1 4.1 7.7 4.7-.7 6 6.3 1.9 7.2H14c-2.6 0-4-2.5-4-5.1Z" fill="#d0dce3"/>
-    <path d="M20 33.5c0-3.6 3.6-6.4 7.3-5.4 1.2-4.4 5.7-6.6 9.5-4.4 3.2 1.7 4.1 4.8 4.1 7.2 5.1-.4 7.3 6.8 2.2 8.4H25.4c-2.6 0-5.4-2.4-5.4-5.8Z" fill="#faf4e7"/>
-    <path d="M15 42h12m-9 4h7" stroke="#f8f3e3" stroke-linecap="round" opacity=".8"/>
-  </symbol>
-  <symbol id="art-rain" viewBox="0 0 56 56">
-    <circle cx="28" cy="28" r="26" fill="url(#rain-sky)"/>
-    <path d="M13.6 26c0-3.8 3.6-6.2 7.1-5.5 1.1-4.8 5.9-7.4 10.5-5.3 3.7 1.8 5.2 5.1 5.1 8 4.2-.3 6.9 5 3.7 7.8-1 .9-2.5 1.3-4 1.3H19.5c-3.1 0-5.9-2.4-5.9-6.3Z" fill="#e2eee7"/>
-    <path d="m22 36-2.3 5.2m10-5.2-2.4 5.2m10-5.2-2.4 5.2M26.5 44 26 45m10-1 .6-1.3" stroke="#ecf6eb" stroke-width="1.45" stroke-linecap="round"/>
-  </symbol>
-  <symbol id="art-breeze" viewBox="0 0 24 24">
-    <path d="M3 9h12.2a2.5 2.5 0 1 0-2.4-3.1M2 13.2h16.6a2.5 2.5 0 1 0-2.4-3.1M5.3 17.3h6.2a2.2 2.2 0 1 1-2.1 2.7" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
-  </symbol>
-  <symbol id="art-storm" viewBox="0 0 24 24">
-    <path d="M2 6.4h12.6c3.8 0 4.5 4.7 1.8 6-2.3 1.3-5.4-.5-4.4-3.1M2 11.7h5.3M3.5 17h15a2.6 2.6 0 1 0-2.4-3.4M2 20.4h9" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
-  </symbol>
-  <symbol id="art-live" viewBox="0 0 24 24">
-    <path d="M4.4 11a7.8 7.8 0 1 1 1.9 6.6M4.4 5.8V11h5.1M12 7.5v4.8l2.8 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
+  <g class="arrival-bank arrival-bank-left">
+    <use href="#arrival-left" fill="url(#arrival-left-color)"/>
+    <g clip-path="url(#arrival-left-clip)">
+      <g class="arrival-puffs" fill="url(#arrival-puff)">
+        <ellipse cx="157" cy="99" rx="508" ry="323"/><ellipse cx="284" cy="410" rx="412" ry="295"/>
+        <ellipse cx="55" cy="710" rx="470" ry="269"/><ellipse cx="267" cy="970" rx="494" ry="276"/>
+      </g>
+    </g>
+  </g>
+  <g class="arrival-bank arrival-bank-right">
+    <use href="#arrival-right" fill="url(#arrival-right-color)"/>
+    <g clip-path="url(#arrival-right-clip)">
+      <g class="arrival-puffs" fill="url(#arrival-puff)">
+        <ellipse cx="923" cy="126" rx="478" ry="295"/><ellipse cx="734" cy="435" rx="429" ry="275"/>
+        <ellipse cx="992" cy="677" rx="466" ry="287"/><ellipse cx="708" cy="944" rx="450" ry="242"/>
+      </g>
+    </g>
+  </g>
 </svg>
-<div id="app" role="region" aria-label="Nénuphars sur l’eau"></div>
+<svg class="ui-art" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M19.5 8a8.5 8.5 0 1 0 1 6.5M19.5 3.8V8h-4.2"/></symbol>
+  <symbol id="icon-back" viewBox="0 0 24 24"><path d="m14.5 5.8-6.2 6.2 6.2 6.2"/></symbol>
+  <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M8 3.5v4m8-4v4M3.5 10.5h17m-12 5h.1m3.4 0h.1m3.4 0h.1"/></symbol>
+  <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 6.8v5.6l3.7 2.5"/></symbol>
+  <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.6v2m0 14.8v2m9.4-9.4h-2m-14.8 0h-2m16-6.6-1.4 1.4M6.8 17.2l-1.4 1.4m0-13.2 1.4 1.4m10.4 10.4 1.4 1.4"/></symbol>
+  <symbol id="icon-cloud" viewBox="0 0 24 24"><path d="M6.2 15.7a3.6 3.6 0 1 1 .7-7.1 5.2 5.2 0 0 1 10 1 3.1 3.1 0 1 1 .7 6.1Z"/></symbol>
+  <symbol id="icon-rain" viewBox="0 0 24 24"><use href="#icon-cloud"/><path d="m9.8 18.3-1.3 2.6m6.1-2.6-1.3 2.6"/></symbol>
+  <symbol id="icon-auto" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6l1.2 1.3m0-4.5v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6l-1.2-1.3m0 4.5v-4.5h4.5"/></symbol>
+  <symbol id="icon-breeze" viewBox="0 0 24 24"><path d="M3 9h12.2a2.5 2.5 0 1 0-2.4-3.1M2 13.2h16.6a2.5 2.5 0 1 0-2.4-3.1M5.3 17.3h6.2a2.2 2.2 0 1 1-2.1 2.7"/></symbol>
+  <symbol id="icon-storm" viewBox="0 0 24 24"><path d="M2 6.4h12.6c3.8 0 4.5 4.7 1.8 6-2.3 1.3-5.4-.5-4.4-3.1M2 11.7h5.3M3.5 17h15a2.6 2.6 0 1 0-2.4-3.4M2 20.4h9"/></symbol>
+  <symbol id="icon-live" viewBox="0 0 24 24"><path d="M4.4 11a7.8 7.8 0 1 1 1.9 6.6M4.4 5.8V11h5.1M12 7.5v4.8l2.8 2"/></symbol>
+  <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M19.5 15.5A7.6 7.6 0 0 1 8.8 4.8 7.9 7.9 0 1 0 19.5 15.5Z"/></symbol>
+</svg>
+<div id="app" inert role="region" aria-label="Nénuphars sur l’eau"></div>
 <header class="scene-hud">
   <div class="scene-clock">
     <time id="scene-time" lang="en"></time>
-    <div class="scene-calendar"><time id="scene-date"></time><span id="scene-day" lang="ja"></span></div>
+    <div class="scene-calendar" lang="ja"><time id="scene-date"></time><span id="scene-day"></span></div>
   </div>
 </header>
-<div class="scene-controls" id="scene-controls">
+<div class="scene-controls" id="scene-controls" inert>
+  <canvas id="menu-cloud" aria-hidden="true"></canvas>
   <div class="cloud-dock" role="group" aria-label="Réglages">
-    <canvas id="menu-cloud" aria-hidden="true"></canvas>
-    <button class="dock-button" type="button" data-panel="time-panel" aria-label="Heure"
-      aria-controls="time-panel" aria-expanded="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5v5.7l4.1 2.8"/></svg>
-    </button>
-    <button class="dock-button" id="weather-trigger" type="button" data-panel="weather-panel" aria-label="Météo"
-      aria-controls="weather-panel" aria-expanded="false">
+    <button class="icon-button" type="button" data-panel="time-panel" aria-label="Heure" aria-controls="time-panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clock"/></svg></button>
+    <button class="icon-button" type="button" id="weather-trigger" data-panel="weather-panel" aria-label="Météo" aria-controls="weather-panel" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <g data-conditions="clear"><circle cx="12" cy="12" r="4"/><path d="M12 2.4v2m0 15.2v2M2.4 12h2m15.2 0h2M5.2 5.2l1.4 1.4m10.8 10.8 1.4 1.4m0-13.6-1.4 1.4M6.6 17.4l-1.4 1.4"/></g>
-        <g data-conditions="clouds"><path d="M6.2 15.5a3.7 3.7 0 1 1 .5-7.4 5.2 5.2 0 0 1 10.1 1.1 3.2 3.2 0 1 1 .7 6.3Z"/></g>
-        <g data-conditions="rain"><path d="m9.5 18-1.4 2.7m6.4-2.7-1.4 2.7"/></g>
+        <use data-conditions="clear" href="#icon-sun"/><use data-conditions="cloudy" href="#icon-cloud"/><use data-conditions="rain" href="#icon-rain"/>
       </svg>
     </button>
-    <button class="dock-button" type="button" id="sound-setting" aria-label="Son" aria-pressed="true">
+    <button class="icon-button" type="button" id="sound-setting" aria-label="Son" aria-pressed="true">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M4 9h3.4l4.7-4v14l-4.7-4H4Z"/>
         <path class="sound-waves" d="M15.4 8.5a4.8 4.8 0 0 1 0 7m2.9-9.8a8.6 8.6 0 0 1 0 12.6"/>
         <path class="sound-off" d="m16 10 4 4m0-4-4 4"/>
       </svg>
     </button>
+    <button class="icon-button" type="button" id="refresh-scene" aria-label="Régénérer la scène"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh"/></svg></button>
   </div>
-  <section class="settings-panel" id="time-panel" aria-label="Heure" hidden>
-    <div class="setting-heading">
-      <label for="time-slider">Heure</label>
-      <output id="time-value" lang="en" for="time-slider"></output>
+  <section class="settings-panel" id="time-panel" aria-label="Heure et date" hidden>
+    <button class="icon-button" type="button" data-back aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-back"/></svg></button>
+    <div class="time-track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-moon"/></svg>
+      <input type="range" id="time-slider" aria-label="Heure" min="0" max="1439" step="1">
+      <svg class="midday" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sun"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-moon"/></svg>
     </div>
-    <div class="time-ribbon">
-      <svg viewBox="0 0 320 68" preserveAspectRatio="none" aria-hidden="true">
-        <rect width="320" height="68" rx="25" fill="url(#ribbon-sky)"/>
-        <path d="M0 57Q18 48 34 56T67 55 103 57 130 52 163 57 213 53 247 55 287 53 320 52V68H0Z" fill="#2a6171" opacity=".36"/>
-        <path d="M0 62Q20 58 42 62T102 62 154 64 194 60 239 62 278 60 320 62V68H0Z" fill="#2c5467" opacity=".45"/>
-        <path d="M35 14a8 8 0 1 0 8 11 8 8 0 0 1-8-11Z" fill="#fff3d4"/>
-        <circle cx="160" cy="20" r="6.5" fill="#fff4ce"/>
-        <path d="M160 9.5v2.2m0 16.6v2.2m-10.5-10.5h2.2m16.6 0h2.2m-17.8-7.3 1.5 1.5m11.6 11.6 1.5 1.5m0-14.6-1.5 1.5m-11.6 11.6-1.5 1.5" fill="none" stroke="#fff3cd" stroke-width="1.15" stroke-linecap="round"/>
-        <path d="M279 14a8 8 0 1 1-8 11 8 8 0 0 0 8-11Z" fill="#fff3d4"/>
-        <path d="M18 17h.2m41-5h.2m10 15h.3m186-8h.3m39-7h.3m7 13h.3" stroke="#fff7e5" stroke-width="2" stroke-linecap="round" opacity=".72"/>
-      </svg>
-      <input type="range" id="time-slider" min="0" max="1439" step="1">
+    <button class="icon-button" type="button" id="realtime-toggle" aria-label="Heure réelle" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-live"/></svg></button>
+    <div class="time-track date-track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calendar"/></svg>
+      <input type="range" id="date-slider" aria-label="Jour de l’année" min="1" max="365" step="1">
     </div>
-    <button type="button" id="realtime-toggle" aria-pressed="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#art-live"/></svg><span>Heure réelle</span>
-    </button>
+    <button class="icon-button" type="button" id="realdate-toggle" aria-label="Date réelle" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-live"/></svg></button>
   </section>
   <section class="settings-panel" id="weather-panel" aria-label="Météo et vent" hidden>
-    <fieldset>
-      <legend>Météo</legend>
-      <div class="weather-options">
-        <button type="button" data-weather="auto" aria-pressed="true">
-          <span class="medallion"><svg viewBox="0 0 56 56" aria-hidden="true"><use href="#art-auto"/></svg></span><span>Auto</span>
-        </button>
-        <button type="button" data-weather="clear" aria-pressed="false">
-          <span class="medallion"><svg viewBox="0 0 56 56" aria-hidden="true"><use href="#art-clear"/></svg></span><span>Dégagé</span>
-        </button>
-        <button type="button" data-weather="cloudy" aria-pressed="false">
-          <span class="medallion"><svg viewBox="0 0 56 56" aria-hidden="true"><use href="#art-cloudy"/></svg></span><span>Nuageux</span>
-        </button>
-        <button type="button" data-weather="rain" aria-pressed="false">
-          <span class="medallion"><svg viewBox="0 0 56 56" aria-hidden="true"><use href="#art-rain"/></svg></span><span>Pluie</span>
-        </button>
-      </div>
-    </fieldset>
-    <fieldset class="wind-field">
-      <legend>Vent</legend>
-      <div class="wind-options">
-        <button type="button" data-wind="auto" aria-pressed="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#art-live"/></svg><span>Auto</span>
-        </button>
-        <button type="button" data-wind="breeze" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#art-breeze"/></svg><span>Brise</span>
-        </button>
-        <button type="button" data-wind="storm" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#art-storm"/></svg><span>Tempête</span>
-        </button>
-      </div>
-    </fieldset>
+    <div class="weather-options" role="group" aria-label="Météo">
+      <button class="icon-button" type="button" data-back aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-back"/></svg></button>
+        <button class="icon-button" type="button" data-weather="auto" aria-label="Auto" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-auto"/></svg></button>
+        <button class="icon-button" type="button" data-weather="clear" aria-label="Dégagé" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sun"/></svg></button>
+        <button class="icon-button" type="button" data-weather="cloudy" aria-label="Nuageux" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-cloud"/></svg></button>
+        <button class="icon-button" type="button" data-weather="rain" aria-label="Pluie" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-rain"/></svg></button>
+    </div>
+    <div class="wind-options" role="group" aria-label="Vent">
+        <button class="icon-button" type="button" data-wind="auto" aria-label="Vent auto" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-auto"/></svg></button>
+        <button class="icon-button" type="button" data-wind="breeze" aria-label="Brise" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-breeze"/></svg></button>
+        <button class="icon-button" type="button" data-wind="storm" aria-label="Tempête" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-storm"/></svg></button>
+    </div>
   </section>
 </div>
 </body>

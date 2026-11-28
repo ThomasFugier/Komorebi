@@ -2,6 +2,21 @@ const DAY = 86_400_000;
 const RAD = Math.PI / 180;
 const fallback = { latitude: 43.17, longitude: 5.61, timeZone: 'Europe/Paris' };
 
+export function daysInYear(year) {
+  return (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY;
+}
+
+export function calendarDate(clock, day = null) {
+  const { year, month, day: currentDay } = clock;
+  const instant = day === null ? Date.UTC(year, month - 1, currentDay)
+    : Date.UTC(year, 0, Math.min(day, daysInYear(year)));
+  return new Date(instant);
+}
+
+export function dayOfYear(date) {
+  return (date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / DAY + 1;
+}
+
 export function makeSolarLocation(coordinates = fallback) {
   const { latitude, longitude, timeZone } = coordinates;
   const options = {
@@ -23,9 +38,12 @@ export function makeSolarLocation(coordinates = fallback) {
     return clock;
   }
 
-  function previewAt(now, minutes) {
+  function previewAt(now, minutes, day = null) {
+    if (minutes === null && day === null) return now;
     const today = clockAt(now);
-    const wallTime = Date.UTC(today.year, today.month - 1, today.day, 0, minutes);
+    const clockMinutes = minutes ?? (today.hour * 60 + today.minute);
+    const seconds = minutes === null ? today.second : 0;
+    const wallTime = calendarDate(today, day).getTime() + (clockMinutes * 60 + seconds) * 1000;
     const projected = instant => {
       const p = clockAt(instant);
       return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);

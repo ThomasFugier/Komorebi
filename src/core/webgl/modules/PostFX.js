@@ -60,7 +60,8 @@ const COMPOSITE_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec3 c = texture2D(tMap, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloomStrength;
+    vec3 c = texture2D(tMap, vUv).rgb;
+    if (uBloomStrength > 0.) c += texture2D(tBloom, vUv).rgb * uBloomStrength;
     c = uToneMapping ? aces(c * uExposure) : c * uExposure;                                                // tone mapping
     c = posterize(c, uPosterize);                                           // flatten the shading
     c = mix(vec3(dot(c, LUMA)), c, uSaturation);                            // saturation

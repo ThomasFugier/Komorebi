@@ -73,6 +73,7 @@ export function makeWake(watershed, width, height) {
     }
   }
   let remaining = 0, accumulated = 0, time = 0;
+  let dirty = false;
 
   function sweep(fromX, fromZ, x, z, power = 1) {
     const dx = x - fromX, dz = z - fromZ;
@@ -110,6 +111,7 @@ export function makeWake(watershed, width, height) {
       }
     }
     if (disturbed) {
+      dirty = true;
       remaining = MEMORY;
       wakeActive.value = 1;
       wakeFade.value = 1;
@@ -175,6 +177,7 @@ export function makeWake(watershed, width, height) {
       wakeActive.value = 0;
       wakeFade.value = 0;
       accumulated = 0;
+      dirty = false;
       surface.fill(0);
       speed.fill(0);
       nextSurface.fill(0);
@@ -189,8 +192,12 @@ export function makeWake(watershed, width, height) {
     while (accumulated >= STEP) {
       step();
       accumulated -= STEP;
+      dirty = true;
     }
-    upload();
+    if (dirty) {
+      upload();
+      dirty = false;
+    }
   }
 
   return { uniforms, sweep, update, dispose: () => texture.dispose() };

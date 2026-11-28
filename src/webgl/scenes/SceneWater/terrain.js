@@ -272,13 +272,12 @@ ${shadowLight}
 ${noise}
 ${waterSwell}
 ${poolCaustics}
-float grassMarks(vec2 p) {
+float mossClusters(vec2 p) {
   vec2 cell = floor(p);
   float s = hash(cell);
-  vec2 q = fract(p) - vec2(0.28 + 0.44 * s, 0.28 + 0.44 * hash(cell + 2.7));
-  q *= mat2(0.92, -0.39, 0.39, 0.92);
-  float tuft = max(abs(q.x) * 1.7 + q.y * 0.67, -q.y);
-  return step(0.49, s) * (1.0 - smoothstep(0.052, 0.082, tuft));
+  vec2 q = fract(p) - vec2(0.31 + 0.38 * s, 0.31 + 0.38 * hash(cell + 2.7));
+  float cover = 1.0 - smoothstep(0.06, 0.25, length(q * vec2(1.10, 0.85)));
+  return step(0.36, s) * cover;
 }
 void main() {
   vec2 p = point;
@@ -286,8 +285,9 @@ void main() {
   float slope = dot(normalize(up), normalize(sunDirection));
   float light = mix(0.83 + 0.24 * max(0.0, slope), 0.95, cloudCover * 0.72);
   vec3 grass = mix(vec3(0.19, 0.42, 0.12), vec3(0.49, 0.67, 0.21), smoothstep(0.15, 0.86, mottle));
-  grass -= grassMarks(p * 1.86) * vec3(0.038, 0.045, 0.02);
-  grass += grassMarks(p * 1.13 + 2.2) * vec3(0.063, 0.061, 0.033);
+  float moss = smoothstep(0.38, 0.78, patches(p * 0.51 + 8.6));
+  grass = mix(grass, grass * vec3(0.82, 0.91, 0.82), moss * 0.78);
+  grass += mossClusters(p * 0.82) * vec3(0.029, 0.035, 0.016);
   float bank = -shore + (noise(p * 3.4) - 0.5) * 0.085;
   vec3 clay = mix(vec3(0.42, 0.24, 0.15), vec3(0.72, 0.45, 0.26), smoothstep(0.05, 0.37, bank));
   vec3 land = mix(clay, grass, smoothstep(0.24, 0.39, bank));
@@ -330,6 +330,14 @@ uniform float time;
 uniform sampler2D wake;
 uniform vec4 wakeBounds;
 uniform vec2 wakeTexel;
+uniform vec2 starOffset;
+uniform vec2 halfView;
+uniform vec3 moonDirection;
+uniform vec2 moonLimb;
+uniform float moonPhase;
+uniform float moonPower;
+uniform float starlight;
+uniform float rainAmount;
 uniform float wakeActive;
 uniform float wakeFade;
 uniform vec2 windDirection;
@@ -370,6 +378,66 @@ vec4 field(vec2 uv) {
   vec4 b = texture2D(wake, vec2(sx.x, sz.y) * wakeTexel) * x.x
     + texture2D(wake, vec2(sx.y, sz.y) * wakeTexel) * x.y;
   return a * z.x + b * z.y;
+}
+
+vec4 reflectedMoon(vec2 position, vec2 ripples, vec2 wakeSlope) {
+  vec2 center = moonDirection.xz * halfView * 0.58;
+  vec2 offset = position - center;
+  float reach = length(offset);
+  if (reach > 3.45) return vec4(0.0);
+  vec2 warped = offset + ripples * 5.4 + wakeSlope * 0.64;
+  float radius = mix(0.37, 0.56, moonPhase);
+  vec2 disc = warped * vec2(1.0, 1.10 + windStrength * 0.11) / radius;
+  float distance = length(disc);
+  float edge = clamp(fwidth(distance), 0.012, 0.14);
+
+  vec2 limb = normalize(moonLimb + vec2(0.00001, 0.0));
+  float alongLimb = dot(disc, limb);
+  float acrossLimb = dot(disc, vec2(-limb.y, limb.x));
+  // The terminator is the projection of the illuminated hemisphere onto the disc.
+  float terminator = (1.0 - 2.0 * moonPhase) * sqrt(max(0.0, 1.0 - acrossLimb * acrossLimb));
+  float phaseMask = smoothstep(-edge, edge, alongLimb - terminator);
+  float core = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, distance)) * phaseMask;
+  float illuminatedTerrain = smoothstep(0.29, 0.73, patches(disc * 3.8 + 12.0));
+
+  vec2 direction = normalize(moonDirection.xz + vec2(0.00001, -0.00001));
+  vec2 alongWater = vec2(dot(warped, direction), dot(warped, vec2(-direction.y, direction.x)));
+  float width = 0.31 + windStrength * 0.12 + abs(alongWater.x) * 0.12;
+  float cross = alongWater.y / width;
+  float streak = exp(-cross * cross - abs(alongWater.x) * 0.94);
+  float bend = sin(alongWater.y * 5.7 + alongWater.x * 2.3 + time * 0.62) * 1.1;
+  float ridges = 0.5 + 0.5 * sin(alongWater.x * 18.0 + bend + time * 1.95 + ripples.y * 87.0);
+  float shimmer = streak * smoothstep(0.61, 0.97, ridges) * smoothstep(0.22, 0.80, distance);
+  float halo = 1.0 - smoothstep(0.44, 2.45, distance);
+  vec3 ivory = vec3(1.0, 0.87, 0.57);
+  vec3 gold = vec3(1.0, 0.62, 0.26);
+  vec3 discColor = mix(gold, ivory, illuminatedTerrain);
+  float horizon = 1.0 - smoothstep(0.08, 0.44, moonDirection.y);
+  discColor *= mix(vec3(1.0), vec3(1.0, 0.91, 0.75), horizon * 0.48);
+  vec3 light = discColor * core * 1.37 + ivory * shimmer * 0.10 + gold * halo * 0.031;
+  return vec4(light, core * 0.82) * (1.0 - smoothstep(2.65, 3.45, reach));
+}
+
+vec3 reflectedStars(vec2 position, vec2 ripples, vec2 wakeSlope) {
+  vec2 sky = (position + ripples * 3.2 + wakeSlope * 0.48) * 0.59 + starOffset;
+  float pixel = clamp(max(fwidth(sky.x), fwidth(sky.y)) * 0.66, 0.006, 0.028);
+  vec2 cell = floor(sky);
+  float seed = hash(cell);
+  if (seed < 0.67) return vec3(0.0);
+
+  vec2 center = 0.22 + 0.56 * vec2(hash(cell + 17.4), hash(cell + 48.1));
+  vec2 delta = fract(sky) - center;
+  delta.y /= 1.13 + windStrength * 0.18 + min(0.55, length(wakeSlope) * 1.9);
+  float distance = length(delta);
+  float magnitude = smoothstep(0.67, 1.0, seed);
+  float radius = mix(0.009, 0.019, magnitude);
+  float core = 1.0 - smoothstep(radius * 0.25, radius + pixel, distance);
+  float halo = 1.0 - smoothstep(radius, radius + 0.030 + pixel, distance);
+  float phase = seed * 40.0 + time * (0.9 + magnitude * 1.3);
+  float pulse = sin(phase + ripples.x * 31.0);
+  float twinkle = 0.61 + 0.39 * pulse * pulse;
+  vec3 tint = mix(vec3(0.59, 0.79, 1.0), vec3(0.97, 0.88, 0.73), hash(cell + 63.2) * 0.54);
+  return tint * (core * mix(0.085, 0.27, magnitude) + halo * magnitude * 0.027) * twinkle;
 }
 
 void main() {
@@ -429,7 +497,18 @@ void main() {
   float shallowOpacity = 0.20 + 0.23 * shine + bright * 0.027 + trough * 0.015;
   float opacity = mix(shallowOpacity, 1.0, haze);
   float shade = sunVisibility(vec3(point.x, surfaceY, point.y), vec3(0.0, 1.0, 0.0));
-  gl_FragColor = vec4(litScene(color * mix(1.0, shade, 0.81)), opacity * smoothstep(0.0, 0.039, shore));
+  vec3 surfaceColor = litScene(color * mix(1.0, shade, 0.81));
+  float stars = starlight * (1.0 - smoothstep(0.04, 0.52, cloudCover))
+    * (1.0 - smoothstep(0.02, 0.18, rainAmount));
+  if (stars > 0.01) {
+    float openWater = stars * smoothstep(0.19, 0.94, shore);
+    surfaceColor += reflectedStars(point, swell, slope) * openWater * (1.0 - moonPower * 0.15);
+    if (moonPower * openWater > 0.003) {
+      vec4 moon = reflectedMoon(point, swell, slope) * (moonPower * openWater);
+      surfaceColor = surfaceColor * (1.0 - moon.a) + moon.rgb;
+    }
+  }
+  gl_FragColor = vec4(surfaceColor, opacity * smoothstep(0.0, 0.039, shore));
   #include <colorspace_fragment>
 }
 `;
@@ -486,7 +565,7 @@ void main() {
       world.xz += windDirection * pressure * 0.72 * flex;
       world.y -= (pressure * (0.18 + curl * (0.26 + windLevel * 0.16)) + rainFlex * 0.32) * flex;
     #elif WIND == 3
-      float flex = position.y * position.y;
+      float flex = position.z * position.z;
       world.xz += windDirection * pressure * 0.40 * flex;
     #else
       float flex = smoothstep(-0.76, 0.94, position.y);
@@ -589,8 +668,8 @@ void main() {
   });
 }
 
-function rockShape(large = false) {
-  const geometry = new SphereGeometry(1, 24, 16);
+function rockShape(large = false, small = false) {
+  const geometry = new SphereGeometry(1, small ? 12 : 24, small ? 8 : 16);
   const p = geometry.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -604,7 +683,7 @@ function rockShape(large = false) {
 }
 
 function crownShape() {
-  const geometry = new SphereGeometry(1, 28, 18);
+  const geometry = new SphereGeometry(1, 22, 14);
   const p = geometry.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -632,15 +711,15 @@ function trunkShape() {
 function bladeShape() {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute([
-    0, 0, 0, -0.13, 0.34, 0.07, 0, 0.43, 0.12, 0.13, 0.34, 0.07,
-    -0.10, 0.69, 0.26, 0, 0.74, 0.33, 0.10, 0.69, 0.26, 0, 1, 0.57,
+    0, 0, 0, -0.24, 0.12, 0.36, 0, 0.21, 0.34, 0.24, 0.12, 0.36,
+    -0.21, 0.22, 0.71, 0, 0.32, 0.69, 0.22, 0.22, 0.71, 0.03, 0.34, 1.01,
   ], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 4, 5, 2, 5, 6, 2, 6, 3, 4, 7, 5, 5, 7, 6]);
   geometry.computeVertexNormals();
   return geometry;
 }
 
-export function broadLeafShape() {
+export function broadLeafShape(rows = 22, columns = 32) {
   const positions = [], uv = [], indices = [];
 
   function surface(rows, across, point) {
@@ -663,7 +742,7 @@ export function broadLeafShape() {
     uv.push(0.5 + u * 0.015, 0.26 * t);
   });
 
-  surface(22, 32, (u, t) => {
+  surface(rows, columns, (u, t) => {
     const angle = u * Math.PI * 0.499;
     const side = Math.sin(angle);
     const arc = Math.cos(angle);
@@ -706,7 +785,8 @@ function instances(geometry, material, items) {
 function scatter(watershed, width, height, landform) {
   const random = randomStream(watershed.seed ^ 820271);
   const rocks = [], crowns = [], trunks = [], broad = [], leaves = [], shade = [];
-  const rockColors = [0xab9c89, 0xe1c7a9, 0xb9ac98, 0xd0cec0, 0x9a9f93];
+  const { wide } = watershed;
+  const rockColors = [0x8f938b, 0xc1b29d, 0xa7a38e, 0xc4c2ae, 0x7d8c86];
   const bedColors = [0x539a91, 0x7faea6, 0x54918e, 0x8bb2a3];
   const crownColors = [0x569b5a, 0x6cab54, 0x68a362, 0x87b963, 0x529863];
   const bladeColors = [0x5f9c55, 0x75b256, 0x438a5b, 0xaecc64, 0x87b25d, 0x63ad6a];
@@ -716,21 +796,35 @@ function scatter(watershed, width, height, landform) {
   const sample = () => [(random() - 0.5) * width, (random() - 0.5) * height];
   const angle = () => random() * Math.PI * 2;
 
-  for (let i = 0; i < width * height * 1.26; i++) {
+  const rockRoots = [];
+  const rockBudget = Math.min(21, Math.max(9, Math.round(width * height / 39)));
+  for (let i = 0; i < rockBudget * 42 && rockRoots.length < rockBudget; i++) {
     const [x, z] = sample();
-    const d = watershed.distance(x, z);
-    const dry = d < 0;
-    const atBank = Math.abs(d) < 1.44;
-    if (!atBank && random() > (dry ? 0.045 : 0.11)) continue;
-    const s = atBank ? 0.09 + 0.81 * random() ** 3.0 : 0.13 + 0.65 * random() ** 2.4;
-    if (s > 0.44 && rocks.some(r => Math.hypot(r.x - x, r.z - z) < r.sx * 0.65 + s * 0.65)) continue;
-    const sx = s * (0.9 + random() * 0.48);
-    const sy = s * (0.39 + random() * 0.37);
-    const sz = s * (0.55 + random() * 0.28);
-    const a = angle();
-    rocks.push({ x, z, y: ground(x, z), sx, sy, sz, angle: a,
-      color: pick(d > 0.34 ? bedColors : rockColors) });
-    if (s > 0.3) shade.push({ x, z, sx: sx * 1.31, sz: sz * 1.35, angle: a });
+    const shore = watershed.distance(x, z);
+    const submerged = shore > 0.45;
+    if (shore < -2.6 || shore > 3.9 || (shore > 1.9 && random() > 0.19)) continue;
+    if (rockRoots.some(root => Math.hypot(root.x - x, root.z - z) < 2.6)) continue;
+
+    const base = (submerged ? 0.42 : 0.62) + random() * (submerged ? 0.58 : 0.80);
+    rockRoots.push({ x, z });
+    const axis = angle();
+    const count = 3 + Math.floor(random() * 3);
+    for (let j = 0; j < count; j++) {
+      const side = j % 2 ? 1 : -1;
+      const bearing = axis + (side > 0 ? 0 : Math.PI) + (random() - 0.5) * 1.5;
+      const spacing = j === 0 ? 0 : base * (0.86 + j * 0.15);
+      const px = x + Math.cos(bearing) * spacing, pz = z + Math.sin(bearing) * spacing;
+      const d = watershed.distance(px, pz);
+      if (d < -3.4 || d > 4.5) continue;
+      const radius = j === 0 ? base : base * (0.25 + random() * 0.46);
+      const sx = radius * (0.96 + random() * 0.35);
+      const sy = radius * (0.50 + random() * 0.25);
+      const sz = radius * (0.67 + random() * 0.21);
+      const turn = axis + (random() - 0.5) * 1.6;
+      rocks.push({ x: px, z: pz, y: ground(px, pz, d) - radius * 0.07, sx, sy, sz, angle: turn,
+        color: pick(d > 0.42 ? bedColors : rockColors) });
+      if (j === 0) shade.push({ x: px, z: pz, sx: sx * 1.36, sz: sz * 1.43, angle: turn });
+    }
   }
 
   const groveRoots = [];
@@ -738,14 +832,14 @@ function scatter(watershed, width, height, landform) {
   const crownTint = new Color();
   const viewScale = Math.min(1, width / 16);
   const lake = !watershed.river && !watershed.pond;
-  const treesBudget = Math.max(3, Math.round(width * height / 45));
+  const treesBudget = Math.min(17, Math.max(3, Math.round(width * height / (45 - wide * 6))));
   for (let i = 0; i < width * height * 0.94 && groveRoots.length < treesBudget; i++) {
     const x = (random() - 0.5) * (width + (lake ? 2.7 : 0));
     const z = (random() - 0.5) * (height + (lake ? 3.2 : 0));
     const d = watershed.distance(x, z);
     const edge = Math.max(Math.abs(x) / (width * 0.5), Math.abs(z) / (height * 0.5));
     const size = (1.98 + random() * 0.84) * (0.75 + viewScale * 0.25);
-    if (d > -size * (lake ? 1.14 : 1.43) || edge < 0.51 || landform.uplift(x, z, d) > 0.88) continue;
+    if (d > -size * (lake ? 1.14 : 1.43 - wide * 0.18) || edge < 0.51 - wide * 0.16 || landform.uplift(x, z, d) > 0.88) continue;
     const outside = Math.hypot(Math.max(0, Math.abs(x) - width * 0.5 + 1),
       Math.max(0, Math.abs(z) - height * 0.5 + 1));
     if (lake && outside > size * 1.14) continue;
@@ -785,7 +879,7 @@ function scatter(watershed, width, height, landform) {
   for (let i = 0; i < width * height * 1.1 && plantRoots.length < 24; i++) {
     const [x, z] = sample();
     const d = watershed.distance(x, z);
-    if (d > -0.78 || d < -4.6 || Math.abs(x) > width * 0.48 || Math.abs(z) > height * 0.48) continue;
+    if (d > -0.78 || d < -4.6 - wide * 1.6 || Math.abs(x) > width * 0.48 || Math.abs(z) > height * 0.48) continue;
     if (landform.uplift(x, z, d) > 0.79) continue;
     if (plantRoots.some(root => Math.hypot(root.x - x, root.z - z) < 3.1)) continue;
     if (groveRoots.some(root => Math.hypot(root.x - x, root.z - z) < root.size * 1.09)) continue;
@@ -804,23 +898,63 @@ function scatter(watershed, width, height, landform) {
     }
   }
 
-  for (let i = 0; i < width * height * 0.92; i++) {
-    const [x, z] = sample();
-    const d = watershed.distance(x, z);
-    if (d > 0.19 || (d < -1.5 && random() > 0.31)) continue;
-    const size = 0.11 + random() ** 2.3 * (d > -0.82 ? 0.62 : 0.37);
-    const count = 3 + Math.floor(random() * 3);
+  const undergrowth = [];
+  const patchBudget = Math.min(29, Math.max(8, Math.round(width * height / (35 - wide * 11))));
+  const shrubs = [0x417d56, 0x55894d, 0x64984f, 0x4c8e5e];
+  for (let i = 0; i < patchBudget; i++) {
+    let best = null, bestScore = -Infinity;
+    for (let attempt = 0; attempt < 34; attempt++) {
+      const [x, z] = sample();
+      const shore = watershed.distance(x, z);
+      if (shore > -0.84 || Math.abs(x) > width * 0.49 || Math.abs(z) > height * 0.49) continue;
+      if (landform.uplift(x, z, shore) > 0.63) continue;
+      if (groveRoots.some(root => Math.hypot(root.x - x, root.z - z) < root.size * 0.51)) continue;
+      if (rockRoots.some(root => Math.hypot(root.x - x, root.z - z) < 0.79)) continue;
+      const gap = undergrowth.reduce((min, patch) => Math.min(min, Math.hypot(patch.x - x, patch.z - z)), 5.6);
+      if (gap < 2.18) continue;
+      const leafGap = plantRoots.reduce((min, root) => Math.min(min, Math.hypot(root.x - x, root.z - z)), 3.7);
+      const score = gap * 0.76 + leafGap * 0.27 + random() * 1.41;
+      if (score > bestScore) { best = { x, z, shore }; bestScore = score; }
+    }
+    if (!best) break;
+    undergrowth.push(best);
+    const { x, z, shore } = best;
+    const spread = 0.76 + random() * (0.54 + wide * 0.41);
+    const direction = angle();
+    const mound = i % 3 !== 2;
+    if (mound) {
+      const color = pick(shrubs);
+      const lobeCount = 3 + Math.floor(random() * 2);
+      for (let j = 0; j < lobeCount; j++) {
+        const theta = direction + j * 2.399;
+        const offset = j === 0 ? 0 : spread * (0.50 + random() * 0.32);
+        const px = x + Math.cos(theta) * offset, pz = z + Math.sin(theta) * offset;
+        const bank = watershed.distance(px, pz);
+        if (bank > -0.42) continue;
+        const size = spread * (j === 0 ? 0.88 : 0.46 + random() * 0.26);
+        crowns.push({ x: px, z: pz, y: ground(px, pz, bank) + size * 0.25,
+          sx: size * 1.15, sy: size * 0.55, sz: size * 0.90,
+          angle: theta, color: crownTint.setHex(color).multiplyScalar(0.87 + random() * 0.21).getHex() });
+      }
+      shade.push({ x, z, sx: spread * 1.57, sz: spread * 1.27, angle: direction });
+    }
+
     const color = pick(bladeColors);
-    for (let j = 0; j < count; j++) {
-      const s = size * (0.53 + random() * 0.61);
-      const bx = x + (random() - 0.5) * size * 0.61;
-      const bz = z + (random() - 0.5) * size * 0.61;
-      leaves.push({ x: bx, z: bz, y: ground(bx, bz) - 0.015,
-        sx: s * (0.49 + random() * 0.51), sy: s, sz: s * (0.8 + random() * 0.51),
-        angle: angle(), pitch: random() * 0.55, roll: (random() - 0.5) * 0.78,
-        color: j === 0 ? pick(bladeColors) : color });
+    const leafCount = 9 + Math.floor(random() * 5);
+    for (let j = 0; j < leafCount; j++) {
+      const theta = direction + j * 2.399 + random() * 0.34;
+      const radius = spread * (mound ? 0.76 + random() * 0.76 : Math.sqrt(random()) * 1.14);
+      const px = x + Math.cos(theta) * radius, pz = z + Math.sin(theta) * radius * 0.74;
+      const bank = watershed.distance(px, pz);
+      if (bank > -0.28 || bank < shore - 2.4) continue;
+      const size = 0.31 + random() * 0.48;
+      leaves.push({ x: px, z: pz, y: ground(px, pz, bank) - 0.013, sx: size * (0.78 + random() * 0.30),
+        sy: size, sz: size * (0.90 + random() * 0.32), angle: Math.PI * 0.5 - theta,
+        pitch: (random() - 0.5) * 0.17, roll: (random() - 0.5) * 0.37,
+        color: j % 4 === 0 ? pick(bladeColors) : color });
     }
   }
+
   return { rocks, crowns, trunks, broad, leaves, shade };
 }
 
@@ -887,8 +1021,10 @@ export function makeTerrain(watershed, width, height, clock, weather, wake) {
     uniforms, vertexShader: groundVertex, fragmentShader: groundFragment,
   }))));
 
+  const starSeed = randomStream(watershed.seed ^ 709981);
+  const starOffset = new Vector2(starSeed() * 128, starSeed() * 128);
   const water = new Mesh(groundGeometry(watershed, spanX, spanZ, true), new ShaderMaterial({
-    uniforms, defines: { SURFACE_WAKE: 1, RIVER_CURRENT: watershed.river },
+    uniforms: { ...uniforms, starOffset: { value: starOffset } }, defines: { SURFACE_WAKE: 1, RIVER_CURRENT: watershed.river },
     vertexShader: groundVertex, fragmentShader: waterFragment,
     transparent: true, depthWrite: false,
   }));
@@ -902,11 +1038,15 @@ export function makeTerrain(watershed, width, height, clock, weather, wake) {
     terrain.add(castSunShadow(cliffs));
   }
   terrain.name = 'terrain';
-  const broadLeaves = castSunShadow(instances(broadLeafShape(), sceneryMaterial('broad', uniforms), details.broad));
+  const broadLeaves = castSunShadow(instances(broadLeafShape(17, 24), sceneryMaterial('broad', uniforms), details.broad));
+  const pebbles = [], rocks = [];
+  for (const rock of details.rocks) (rock.sx < 0.44 ? pebbles : rocks).push(rock);
+  const rockMaterial = sceneryMaterial('rock', uniforms);
+  if (pebbles.length) terrain.add(castSunShadow(instances(rockShape(false, true), rockMaterial, pebbles)));
+  if (rocks.length) terrain.add(castSunShadow(instances(rockShape(), rockMaterial, rocks)));
   terrain.add(
     makeAquaticPlants(watershed, width, height, landform.groundAt, uniforms),
     shadows(landform.groundAt, details.shade, uniforms),
-    castSunShadow(instances(rockShape(), sceneryMaterial('rock', uniforms), details.rocks)),
     castSunShadow(instances(crownShape(), sceneryMaterial('crown', uniforms), details.crowns)),
     castSunShadow(instances(trunkShape(), sceneryMaterial('bark', uniforms), details.trunks)),
     broadLeaves,

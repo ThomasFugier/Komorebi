@@ -90,9 +90,9 @@ export function installSunRays(postfx, clock, atmosphere, camera) {
   const gradeStart = 'c = uToneMapping ?';
   const viewToWorld = new Matrix4();
   const viewUp = new Vector3();
-  function resize() {
-    viewToWorld.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-    camera.getWorldDirection(viewUp).negate();
+  function resize(view = camera) {
+    viewToWorld.multiplyMatrices(view.matrixWorld, view.projectionMatrixInverse);
+    view.getWorldDirection(viewUp).negate();
   }
   resize();
   if (!material.fragmentShader.includes(gradeStart)) return resize;

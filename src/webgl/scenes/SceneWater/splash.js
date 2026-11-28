@@ -59,7 +59,7 @@ export function makeSplash(watershed) {
     }
   }
 
-  function rainImpact(x, z, intensity) {
+  function rainImpact(x, z, intensity, driftX = 0, driftZ = 0) {
     if (rainCooldown > 0 || intensity < 0.075) return;
     rainCooldown = 0.032 + random() * 0.031;
     const count = intensity > 0.65 && random() < 0.43 ? 3 : 2;
@@ -74,8 +74,8 @@ export function makeSplash(watershed) {
       drop.x = x + dx * 0.023;
       drop.y = SURFACE + 0.025;
       drop.z = z + dz * 0.023;
-      drop.vx = dx * spread;
-      drop.vz = dz * spread;
+      drop.vx = dx * spread + driftX;
+      drop.vz = dz * spread + driftZ;
       drop.vy = 0.97 + random() * 0.87;
       drop.radius = 0.013 + random() * 0.011;
     }

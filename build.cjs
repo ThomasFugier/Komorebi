@@ -23,8 +23,11 @@ if (site) {
         .replace('./src/style.css', './style.css')
         .replace('./dist/komorebi.js', './komorebi.js');
       compilation.emitAsset('index.html', new webpack.sources.RawSource(html));
-      const css = fs.readFileSync(path.join(root, 'src/style.css'));
-      compilation.emitAsset('style.css', new webpack.sources.RawSource(css));
+      const assets = ['style.css', 'fonts/rounded-clock.woff2', 'fonts/OFL.txt'];
+      for (const asset of assets) {
+        const data = fs.readFileSync(path.join(root, 'src', asset));
+        compilation.emitAsset(asset, new webpack.sources.RawSource(data));
+      }
     });
   });
 }

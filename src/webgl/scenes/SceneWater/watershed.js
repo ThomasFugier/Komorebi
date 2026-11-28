@@ -21,9 +21,11 @@ export function makeWatershed(biome, width, height, seed = 0) {
   const pond = biome === 'pond';
   const random = randomStream(seed ^ 983933);
   const aspect = width / height;
-  const rx = (pond ? (aspect < 1 ? width * 0.43 : Math.min(10, width * 0.35)) : width * 0.67)
+  const wide = Math.min(1, Math.max(0, (aspect - 1) / 0.83));
+  const rx = width * (pond ? 0.42 + wide * 0.020 : 0.67 - wide * 0.080)
     * (0.94 + random() * 0.12);
-  const rz = (pond ? (aspect < 1 ? 8.3 : 6.6) : height * 0.63) * (0.93 + random() * 0.14);
+  const rz = (pond ? (aspect < 1 ? height * 0.426 : height * (0.402 + wide * 0.047)) : height * (0.63 - wide * 0.043))
+    * (0.93 + random() * 0.14);
   const shoreAngle = random() * TAU;
   const smallAngle = random() * TAU;
   const bedAngle = random() * TAU;
@@ -35,20 +37,35 @@ export function makeWatershed(biome, width, height, seed = 0) {
   const offset = (random() - 0.5) * 1.88;
   const knots = riverProfile.map(x => direction * x + offset + (random() - 0.5) * 3.65);
   const riverSize = 5.0 + random() * 0.74;
-  const center = z => riverCenter(knots, z) * centerScale;
-  const riverHalfWidth = z => (riverSize + 0.52 * Math.cos(z * bankBend + shoreAngle)
-    + 0.36 * Math.sin(z * 0.78 + smallAngle)) * channelScale;
+  const middle = riverCenter(knots, 0);
+  function center(z) {
+    const curve = riverCenter(knots, z) * centerScale;
+    if (!wide) return curve;
+    const span = width * 0.34;
+    const swept = (riverCenter(knots, z * 1.41) - middle) * 1.48
+      + width * 0.08 * Math.sin(z / height * 4.2 + shoreAngle);
+    return curve * (1 - wide) + span * Math.tanh(swept / span) * wide;
+  }
+  const riverHalfWidth = z => riverSize * channelScale * (1 - wide)
+    + width * (0.245 + 0.024 * Math.cos(z / height * 4.0 + bankBend + shoreAngle)) * wide
+    + (0.52 * Math.cos(z * bankBend + shoreAngle) + 0.36 * Math.sin(z * 0.78 + smallAngle)) * channelScale;
 
   function distance(x, z) {
     if (river) {
       return (riverHalfWidth(z) - Math.abs(x - center(z))) * 0.9
         + 0.11 * Math.cos(z * 2.2 + x * 1.2 + shoreAngle) + 0.04 * Math.sin(z * 3.2 - x * 2.1 + smallAngle);
     }
-    const angle = Math.atan2(z / rz, x / rx);
+    const u = x / rx, v = z / rz;
+    const angle = Math.atan2(v, u);
     const edge = 1 + 0.07 * Math.sin(angle * 3 + shoreAngle)
                    + 0.04 * Math.cos(angle * 5 + smallAngle)
                    + 0.018 * Math.sin(angle * 11 + bedAngle);
-    return (edge - Math.hypot(x / rx, z / rz)) * Math.min(rx, rz);
+    const radius = Math.hypot(u, v);
+    const smallest = Math.min(rx, rz);
+    const scale = wide && radius > 0.01
+      ? smallest + (radius / Math.hypot(u / rx, v / rz) - smallest) * wide * 0.77
+      : smallest;
+    return (edge - radius) * scale;
   }
 
   const still = { x: 0, z: 0 };
@@ -68,7 +85,7 @@ export function makeWatershed(biome, width, height, seed = 0) {
     return 0.55 * (1 - Math.exp(d * 1.7)) + variation * Math.min(-d * 0.12, 0.14);
   }
 
-  return { seed, river, pond, center, riverHalfWidth, distance, current, bed };
+  return { seed, river, pond, wide, center, riverHalfWidth, distance, current, bed };
 }
 
 export function randomStream(seed) {
